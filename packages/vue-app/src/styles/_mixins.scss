@@ -1,0 +1,81 @@
+@use 'variables' as v;
+
+@mixin panel {
+  background: v.$color-panel;
+  border: 1px solid v.$color-border;
+  border-radius: v.$radius-md;
+  box-shadow: v.$shadow-panel;
+  backdrop-filter: blur(12px);
+}
+
+@mixin label {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: v.$color-muted;
+}
+
+@mixin input {
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  color: v.$color-text;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid v.$color-border;
+  border-radius: v.$radius-sm;
+  font-family: inherit;
+  font-size: 0.85rem;
+  outline: none;
+  transition: border-color 0.2s ease, background 0.2s ease;
+
+  &:focus {
+    border-color: v.$color-accent;
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  option {
+    color: #101520;
+  }
+}
+
+@mixin button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.52rem 0.9rem;
+  color: v.$color-text;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid v.$color-border;
+  border-radius: v.$radius-sm;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: v.$color-border-strong;
+    transform: translateY(-1px);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+@mixin button-primary {
+  @include button;
+  color: #17140c;
+  background: v.$color-accent;
+  border-color: v.$color-accent;
+
+  &:hover:not(:disabled) {
+    background: #f0c972;
+    border-color: #f0c972;
+  }
+}

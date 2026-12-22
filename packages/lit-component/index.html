@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>&lt;checkers-3d&gt; — Lit Web Component Demo</title>
+    <link rel="stylesheet" href="/src/demo.scss" />
+  </head>
+  <body>
+    <checkers-3d id="game" mode="human" ai-provider="gemini" theme="wood"></checkers-3d>
+
+    <details class="demo-info">
+      <summary>Embed example &amp; events</summary>
+      <pre><code>&lt;checkers-3d
+  mode="ai"
+  ai-provider="gemini"
+  model="gemini-3.5-flash-lite"
+  theme="wood"
+&gt;&lt;/checkers-3d&gt;</code></pre>
+      <p>Set your own key in the Menu → Settings tab, or pass <code>api-key</code> from the host page.</p>
+      <ul id="log"></ul>
+    </details>
+
+    <script type="module" src="/src/demo.ts"></script>
+  </body>
+</html>
