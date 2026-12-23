@@ -1,2 +1,7 @@
 packages:
   - 'packages/*'
+allowBuilds:
+  '@parcel/watcher': true
+minimumReleaseAgeExclude:
+  - '@lucide/vue@1.95.0'
+  - lucide@1.95.0

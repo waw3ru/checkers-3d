@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@checkers/core": "*",
+    "@checkers/core": "workspace:*",
     "lit": "^3.3.3",
     "lucide": "^1.95.0",
     "three": "^0.188.0"

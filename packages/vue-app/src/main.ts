@@ -21,4 +21,6 @@ window.addEventListener('beforeinstallprompt', (event) => {
 });
 window.addEventListener('appinstalled', () => store.markInstalled());
 
+await store.initialize();
+
 createApp(App).use(pinia).mount('#app');

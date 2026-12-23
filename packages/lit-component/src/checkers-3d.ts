@@ -6,22 +6,31 @@
  * scene, with a contrasting attribution footer.
  *
  * Attributes / reactive properties:
- *   mode         "human" | "ai"            (default "human")
- *   ai-provider  "gemini" | "openai" | "claude" (default "gemini")
- *   api-key      string                    (user-supplied; never hardcoded)
- *   model        string                    (defaults to provider's fast model)
- *   theme        "wood" | "marble"         (default "wood")
- *   persist-key  boolean                   (opt-in localStorage persistence)
+ *   mode          "human" | "ai"            (default "human")
+ *   ai-provider   "gemini" | "openai" | "claude" (default "gemini")
+ *   api-key       string                    (user-supplied; never hardcoded)
+ *   model         string                    (defaults to provider's fast model)
+ *   theme         "wood" | "marble"         (default "wood")
+ *   palette       "obsidian-crimson" | "obsidian-ivory"
+ *   game-state    GameState or JSON string  (host-provided state to resume)
+ *   user-settings CheckersUserSettings      (host-provided settings)
+ *
+ * The component never persists anything itself. Hosts can pass state/settings
+ * in via properties/attributes and store them using the CustomEvents below.
  *
  * Standard CustomEvents (bubbles + composed so they cross the Shadow DOM):
- *   move-made   detail: { move, state }
- *   game-over   detail: { winner, status, state }
- *   ai-error    detail: { message, usedFallback, attempts }
+ *   move-made      detail: { move, state }
+ *   state-change   detail: { state }
+ *   settings-change detail: { settings }
+ *   game-reset     detail: { state }
+ *   game-over      detail: { winner, status, state }
+ *   ai-error       detail: { message, usedFallback, attempts }
  */
 
 import type {
     AIProvider,
     BoardTheme,
+    CheckersUserSettings,
     GameState,
     Move,
     PiecePalette,
@@ -50,8 +59,6 @@ import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import type { IconNode } from 'lucide';
 import { createElement, icons } from 'lucide';
 import componentStyles from './styles.scss?inline';
-
-const STORAGE_KEY = 'checkers3d:lit:apiKey';
 
 const ICON: Record<string, IconNode> = {
   menu: icons.SlidersHorizontal,
@@ -117,10 +124,11 @@ export class Checkers3D extends LitElement {
   @property({ type: String, attribute: 'api-key' }) apiKey = '';
   @property({ type: String, reflect: true }) model = '';
   @property({ type: String, reflect: true }) theme: BoardTheme = 'wood';
-  @property({ type: Boolean, attribute: 'persist-key', reflect: true }) persistKey = false;
   @property({ type: String, attribute: 'palette' }) palette: PiecePalette = 'obsidian-crimson';
+  @property({ type: Object, attribute: 'game-state' }) gameState: GameState | string | null = null;
+  @property({ type: Object, attribute: 'user-settings' }) userSettings: CheckersUserSettings | null = null;
 
-  @state() private gameState: GameState = createInitialState();
+  @state() private currentState: GameState = createInitialState();
   @state() private selected: Square | null = null;
   @state() private busy = false;
   @state() private aiThinking = false;
@@ -139,16 +147,12 @@ export class Checkers3D extends LitElement {
   private scene: ThreeSceneManager | null = null;
   private toastTimer: number | undefined;
   private aiScheduledForPly = -1;
+  private hasRendered = false;
+  private lastAppliedState = '';
+  private lastAppliedSettings = '';
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (this.persistKey && !this.apiKey) {
-      try {
-        this.apiKey = localStorage.getItem(STORAGE_KEY) ?? '';
-      } catch {
-        // Storage may be unavailable in private browsing contexts.
-      }
-    }
     window.addEventListener('online', this.handleOnline);
     window.addEventListener('offline', this.handleOffline);
     window.addEventListener('keydown', this.handleKeydown);
@@ -173,8 +177,11 @@ export class Checkers3D extends LitElement {
     if (!this.scene && this.canvasHost) this.initScene();
     if (changed.has('theme')) this.scene?.setTheme(this.theme);
     if (changed.has('palette')) this.scene?.setPalette(this.palette);
-    if (changed.has('persistKey') || changed.has('apiKey')) this.syncStoredKey();
+    if (changed.has('gameState')) this.applyGameStateInput(this.gameState);
+    if (changed.has('userSettings')) this.applyUserSettingsInput(this.userSettings);
     if (changed.has('mode') || changed.has('aiProvider')) this.maybeRunAI();
+    if (this.hasRendered && this.settingsChangedInternally(changed)) this.emitSettingsChange();
+    this.hasRendered = true;
   }
 
   private readonly handleOnline = (): void => {
@@ -204,13 +211,94 @@ export class Checkers3D extends LitElement {
     this.refreshHighlights();
   }
 
-  private syncStoredKey(): void {
+  private exportUserSettings(): CheckersUserSettings {
+    return {
+      mode: this.mode,
+      provider: this.aiProvider,
+      model: this.model,
+      apiKey: this.apiKey,
+      theme: this.theme,
+      palette: this.palette,
+    };
+  }
+
+  private settingsChangedInternally(changed: PropertyValues<this>): boolean {
+    const keys = ['mode', 'aiProvider', 'model', 'apiKey', 'theme', 'palette'] as const;
+    if (!keys.some((key) => changed.has(key))) return false;
+    return JSON.stringify(this.exportUserSettings()) !== this.lastAppliedSettings;
+  }
+
+  private applyGameStateInput(value: GameState | string | null): void {
+    if (!value) return;
+    let parsed: GameState;
     try {
-      if (this.persistKey && this.apiKey) localStorage.setItem(STORAGE_KEY, this.apiKey);
-      else localStorage.removeItem(STORAGE_KEY);
+      parsed = typeof value === 'string' ? (JSON.parse(value) as GameState) : value;
     } catch {
-      // Ignore storage quota / privacy errors; in-memory key still works.
+      return;
     }
+    if (
+      !parsed ||
+      !Array.isArray(parsed.board) ||
+      parsed.board.length !== 8 ||
+      !Array.isArray(parsed.moves) ||
+      typeof parsed.plies !== 'number' ||
+      (parsed.turn !== 'black' && parsed.turn !== 'white') ||
+      typeof parsed.status !== 'string'
+    ) {
+      return;
+    }
+    const serialized = JSON.stringify(parsed);
+    if (serialized === this.lastAppliedState || serialized === JSON.stringify(this.currentState)) return;
+    this.lastAppliedState = serialized;
+    this.engine.loadState(parsed);
+    this.currentState = this.engine.state;
+    this.selected = null;
+    this.aiScheduledForPly = -1;
+    this.scene?.syncBoard(this.currentState);
+    this.refreshHighlights();
+    this.maybeRunAI();
+  }
+
+  private applyUserSettingsInput(settings: CheckersUserSettings | null): void {
+    if (!settings) return;
+    if (settings.mode === 'human' || settings.mode === 'ai') this.mode = settings.mode;
+    if (
+      settings.provider === 'gemini' ||
+      settings.provider === 'openai' ||
+      settings.provider === 'claude'
+    ) {
+      this.aiProvider = settings.provider;
+    }
+    if (typeof settings.model === 'string' && settings.model.trim()) this.model = settings.model;
+    if (typeof settings.apiKey === 'string') this.apiKey = settings.apiKey;
+    if (settings.theme === 'wood' || settings.theme === 'marble') this.theme = settings.theme;
+    if (settings.palette === 'obsidian-crimson' || settings.palette === 'obsidian-ivory') {
+      this.palette = settings.palette;
+    }
+    this.lastAppliedSettings = JSON.stringify(this.exportUserSettings());
+  }
+
+  private emitSettingsChange(): void {
+    const settings = this.exportUserSettings();
+    this.lastAppliedSettings = JSON.stringify(settings);
+    this.dispatchEvent(
+      new CustomEvent('settings-change', {
+        detail: { settings },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private emitStateChange(): void {
+    this.lastAppliedState = JSON.stringify(this.currentState);
+    this.dispatchEvent(
+      new CustomEvent('state-change', {
+        detail: { state: this.currentState },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   private refreshHighlights(): void {
@@ -220,13 +308,13 @@ export class Checkers3D extends LitElement {
     this.scene?.setHighlights({
       selected: this.selected,
       legalTargets,
-      lastMove: this.gameState.lastMove,
+      lastMove: this.currentState.lastMove,
     });
   }
 
   private async handleSquareClick(square: Square): Promise<void> {
-    if (this.busy || this.aiThinking || this.gameState.status !== 'playing') return;
-    if (this.mode === 'ai' && this.gameState.turn !== 'black') return;
+    if (this.busy || this.aiThinking || this.currentState.status !== 'playing') return;
+    if (this.mode === 'ai' && this.currentState.turn !== 'black') return;
 
     const legal = this.engine.getLegalMoves();
     const candidates = this.selected
@@ -239,7 +327,7 @@ export class Checkers3D extends LitElement {
     }
 
     const piece = this.engine.state.board[square.row][square.col];
-    this.selected = piece && piece.player === this.gameState.turn ? square : null;
+    this.selected = piece && piece.player === this.currentState.turn ? square : null;
     this.refreshHighlights();
   }
 
@@ -250,7 +338,8 @@ export class Checkers3D extends LitElement {
     try {
       await this.scene?.animateMove(move);
       const state = this.engine.makeMove(move);
-      this.gameState = state;
+      this.currentState = state;
+      this.emitStateChange();
       this.refreshHighlights();
       void this.scene?.setTurnPlayer(state.turn);
       this.dispatchEvent(
@@ -278,10 +367,10 @@ export class Checkers3D extends LitElement {
   }
 
   private maybeRunAI(): void {
-    if (this.mode !== 'ai' || this.gameState.status !== 'playing') return;
-    if (this.gameState.turn !== 'white') return; // Human always plays black (moves first).
-    if (this.aiThinking || this.busy || this.aiScheduledForPly === this.gameState.plies) return;
-    this.aiScheduledForPly = this.gameState.plies;
+    if (this.mode !== 'ai' || this.currentState.status !== 'playing') return;
+    if (this.currentState.turn !== 'white') return; // Human always plays black (moves first).
+    if (this.aiThinking || this.busy || this.aiScheduledForPly === this.currentState.plies) return;
+    this.aiScheduledForPly = this.currentState.plies;
     void this.runAITurn();
   }
 
@@ -331,12 +420,20 @@ export class Checkers3D extends LitElement {
   private newGame(): void {
     this.aiScheduledForPly = -1;
     this.engine.reset();
-    this.gameState = this.engine.state;
+    this.currentState = this.engine.state;
     this.selected = null;
     this.lastReasoning = '';
     this.toast = null;
-    this.scene?.syncBoard(this.gameState);
+    this.scene?.syncBoard(this.currentState);
     this.refreshHighlights();
+    this.emitStateChange();
+    this.dispatchEvent(
+      new CustomEvent('game-reset', {
+        detail: { state: this.currentState },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   private undoMove(): void {
@@ -344,10 +441,11 @@ export class Checkers3D extends LitElement {
     const previous = this.engine.undo();
     if (!previous) return;
     this.aiScheduledForPly = -1;
-    this.gameState = previous;
+    this.currentState = previous;
     this.selected = null;
     this.scene?.syncBoard(previous);
     this.refreshHighlights();
+    this.emitStateChange();
   }
 
   private openPanel(tab: PanelTab): void {
@@ -396,12 +494,8 @@ export class Checkers3D extends LitElement {
     this.theme = (event.target as HTMLSelectElement).value as BoardTheme;
   };
 
-  private readonly onPersistChange = (event: Event): void => {
-    this.persistKey = (event.target as HTMLInputElement).checked;
-  };
-
   private renderControlsTab(): TemplateResult {
-    const state = this.gameState;
+    const state = this.currentState;
     const turnLabel =
       state.status === 'draw'
         ? 'Draw'
@@ -477,11 +571,11 @@ export class Checkers3D extends LitElement {
   }
 
   private renderHistoryTab(): TemplateResult {
-    const moves = this.gameState.moves;
+    const moves = this.currentState.moves;
     return html`
       <div class="history-head">
         <h3>${lucide('history', 15)} Move history</h3>
-        <span>${this.gameState.plies} plies</span>
+        <span>${this.currentState.plies} plies</span>
       </div>
       <ul class="moves">
         ${moves.length === 0
@@ -498,8 +592,8 @@ export class Checkers3D extends LitElement {
             )}
       </ul>
       <div class="captures">
-        <div><span>Obsidian captured</span><strong>${this.gameState.captured.black}</strong></div>
-        <div><span>Ivory captured</span><strong>${this.gameState.captured.white}</strong></div>
+        <div><span>Obsidian captured</span><strong>${this.currentState.captured.black}</strong></div>
+        <div><span>Ivory captured</span><strong>${this.currentState.captured.white}</strong></div>
       </div>
     `;
   }
@@ -557,16 +651,11 @@ export class Checkers3D extends LitElement {
         </div>
       </label>
 
-      <label class="checkbox">
-        <input type="checkbox" .checked=${this.persistKey} @change=${this.onPersistChange} />
-        <span>
-          Remember settings &amp; API key in localStorage
-          <small>When off, the key stays in memory only and is cleared on reload.</small>
-        </span>
-      </label>
-
       <p class="security-note">
         ${lucide('shield', 15)}
+        This component never stores state or settings. Pass <code>game-state</code> and
+        <code>user-settings</code> from your host app and persist the
+        <code>state-change</code> and <code>settings-change</code> events yourself.
         Keys are sent directly from your browser to the selected provider and are never hardcoded,
         logged, or stored on any server.
       </p>
@@ -574,8 +663,8 @@ export class Checkers3D extends LitElement {
   }
 
   private renderDocsTab(): TemplateResult {
-    const flattened = this.gameState.board.flat();
-    const lastMove = this.gameState.lastMove;
+    const flattened = this.currentState.board.flat();
+    const lastMove = this.currentState.lastMove;
     const isLastFrom = (row: number, col: number) =>
       lastMove !== null && lastMove.from.row === row && lastMove.from.col === col;
     const isLastTo = (row: number, col: number) =>
@@ -726,9 +815,12 @@ export class Checkers3D extends LitElement {
           </div>
 
           <p class="note">
-            <strong>Security:</strong> pass the API key from your own UI (or set
-            <code>persist-key</code> to let the user opt into localStorage). Keys are sent directly
-            from the browser to Gemini, OpenAI or Claude and are never bundled into the component.
+            <strong>Storage-agnostic:</strong> the component never writes to localStorage or any
+            database. Pass <code>game-state</code> and <code>user-settings</code> as inputs and
+            listen to <code>state-change</code>, <code>settings-change</code>,
+            <code>game-reset</code> and <code>game-over</code> to persist them in your own app.
+            Keys are sent directly from the browser to Gemini, OpenAI or Claude and are never
+            bundled into the component.
           </p>
         </section>
       </div>
@@ -749,11 +841,11 @@ export class Checkers3D extends LitElement {
 
         ${this.toast ? html`<div class="toast ${this.toast.kind}" role="status">${this.toast.text}</div>` : ''}
 
-        ${this.gameState.status !== 'playing'
+        ${this.currentState.status !== 'playing'
           ? html`
               <div class="game-over">
-                <h2>${this.gameState.status === 'draw' ? 'Draw' : `${this.gameState.winner === 'black' ? 'Obsidian' : 'Ivory'} wins`}</h2>
-                <p>${this.gameState.status === 'draw' ? 'No progress after 40 moves per side.' : 'No legal moves remain for the opponent.'}</p>
+                <h2>${this.currentState.status === 'draw' ? 'Draw' : `${this.currentState.winner === 'black' ? 'Obsidian' : 'Ivory'} wins`}</h2>
+                <p>${this.currentState.status === 'draw' ? 'No progress after 40 moves per side.' : 'No legal moves remain for the opponent.'}</p>
                 <button @click=${this.newGame}>${lucide('undo', 15)} Play again</button>
               </div>
             `

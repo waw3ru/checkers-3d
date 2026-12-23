@@ -177,9 +177,11 @@ async function copySnippet(key: string, text: string): Promise<void> {
       </div>
 
       <p class="note">
-        <strong>Security:</strong> pass the API key from your own UI (or set
-        <code>persist-key</code> to let the user opt into localStorage). Keys are sent directly
-        from the browser to Gemini, OpenAI or Claude and are never bundled into the component.
+        <strong>Storage-agnostic:</strong> the component never saves state or settings. Pass
+        <code>game-state</code> and <code>user-settings</code> as inputs and listen to
+        <code>state-change</code>, <code>settings-change</code>, <code>game-reset</code> and
+        <code>game-over</code> to persist them yourself. Keys are sent directly from the browser
+        to Gemini, OpenAI or Claude and are never bundled into the component.
       </p>
     </section>
   </div>

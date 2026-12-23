@@ -5,6 +5,7 @@ import { useGameStore } from './stores/game';
 import GameBoardCanvas from './components/GameBoardCanvas.vue';
 import GamePanel from './components/GamePanel.vue';
 import InstallPrompt from './components/InstallPrompt.vue';
+import UpdatePrompt from './components/UpdatePrompt.vue';
 
 const panelOpen = ref(false);
 const settingsTab = ref<'controls' | 'history' | 'settings' | 'docs'>('controls');
@@ -24,7 +25,7 @@ function openPanel(tab: 'controls' | 'history' | 'settings' | 'docs' = 'controls
       <span v-if="!store.isOnline" class="status-chip offline">
         <WifiOff :size="14" /> Offline
       </span>
-      <button v-if="store.swUpdateAvailable" type="button" class="status-chip update" @click="store.applySWUpdate">
+      <button v-if="store.swUpdateAvailable" type="button" class="status-chip update" @click="store.showSWUpdatePopup">
         <RefreshCw :size="14" /> Update available
       </button>
     </div>
@@ -47,6 +48,7 @@ function openPanel(tab: 'controls' | 'history' | 'settings' | 'docs' = 'controls
     />
 
     <InstallPrompt />
+    <UpdatePrompt />
   </main>
 </template>
 

@@ -146,10 +146,16 @@ export const LIT_ATTRIBUTES: readonly DocRow[] = [
     description: 'Accent colour on the light pieces.',
   },
   {
-    name: 'persist-key',
-    type: 'boolean',
-    defaultValue: 'false',
-    description: 'Opt in to storing the API key in localStorage; otherwise memory-only.',
+    name: 'game-state',
+    type: 'GameState | JSON string | null',
+    defaultValue: 'null',
+    description: 'Host-supplied game state to resume; the component never stores state itself.',
+  },
+  {
+    name: 'user-settings',
+    type: 'CheckersUserSettings | null',
+    defaultValue: 'null',
+    description: 'Host-supplied settings (mode, provider, model, apiKey, theme, palette).',
   },
 ];
 
@@ -166,9 +172,24 @@ export const LIT_EVENTS: readonly DocEvent[] = [
     description: 'Fired after every completed turn (including animation).',
   },
   {
+    name: 'state-change',
+    detail: '{ state }',
+    description: 'Fired after every move, undo or new game so the host can persist game state.',
+  },
+  {
+    name: 'settings-change',
+    detail: '{ settings }',
+    description: 'Fired when the user changes mode, provider, model, API key, theme or palette.',
+  },
+  {
+    name: 'game-reset',
+    detail: '{ state }',
+    description: 'Fired when a new game starts so the host can clear persisted game state.',
+  },
+  {
     name: 'game-over',
     detail: '{ winner, status, state }',
-    description: 'Fired when a player wins or the game is a draw.',
+    description: 'Fired when a player wins or the game is a draw; host can clear persisted state.',
   },
   {
     name: 'ai-error',
@@ -184,31 +205,29 @@ export const LIT_SNIPPETS = {
 
 <!-- 2. Drop the element in your page; it fills its parent container -->
 <div style="width: 100vw; height: 100dvh">
-  <checkers-3d
-    id="game"
-    mode="ai"
-    ai-provider="gemini"
-    model="gemini-3.5-flash-lite"
-    theme="wood"
-  ></checkers-3d>
+  <checkers-3d id="game" theme="wood"></checkers-3d>
 </div>
 
-<!-- 3. Listen for standard CustomEvents -->
+<!-- 3. The host supplies state/settings and decides where to store them -->
 <script type="module">
   const game = document.getElementById('game');
+  const savedState = localStorage.getItem('checkers:state');
+  const savedSettings = localStorage.getItem('checkers:settings');
 
-  // Set the key from your own UI (never commit or hardcode secrets)
-  game.apiKey = document.getElementById('api-key-input').value;
+  if (savedState) game.gameState = JSON.parse(savedState);
+  if (savedSettings) game.userSettings = JSON.parse(savedSettings);
 
+  game.addEventListener('state-change', (event) => {
+    localStorage.setItem('checkers:state', JSON.stringify(event.detail.state));
+  });
+  game.addEventListener('settings-change', (event) => {
+    localStorage.setItem('checkers:settings', JSON.stringify(event.detail.settings));
+  });
+  game.addEventListener('game-reset', () => localStorage.removeItem('checkers:state'));
+  game.addEventListener('game-over', () => localStorage.removeItem('checkers:state'));
   game.addEventListener('move-made', (event) => {
-    const { move, state } = event.detail;
-    console.log('Turn', state.plies, move.id);
+    console.log('Turn', event.detail.state.plies, event.detail.move.id);
   });
-
-  game.addEventListener('game-over', (event) => {
-    console.log('Winner:', event.detail.winner ?? 'draw');
-  });
-
   game.addEventListener('ai-error', (event) => {
     console.warn(event.detail.message, 'fallback:', event.detail.usedFallback);
   });
@@ -219,5 +238,8 @@ import '@checkers/lit-component';
 const game = document.createElement('checkers-3d');
 game.setAttribute('mode', 'human');   // attributes work for primitives
 game.theme = 'marble';                // properties also work
+game.userSettings = { mode: 'ai', provider: 'claude', model: 'claude-sonnet-4-5', apiKey: '', theme: 'marble', palette: 'obsidian-crimson' };
+game.addEventListener('state-change', (event) => saveMyState(event.detail.state));
+game.addEventListener('settings-change', (event) => saveMySettings(event.detail.settings));
 document.body.appendChild(game);`,
 } as const;

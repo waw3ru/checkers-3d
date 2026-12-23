@@ -15,13 +15,19 @@ import {
 import type {
   AIProvider,
   BoardTheme,
+  CheckersUserSettings,
   GameState,
   Move,
   PiecePalette,
   Square,
 } from '@checkers/core';
-
-const SETTINGS_KEY = 'checkers3d:vue:settings';
+import {
+  clearSavedGame,
+  loadSavedGame,
+  loadSavedSettings,
+  saveGameState,
+  saveUserSettings,
+} from '../db/persistence';
 
 let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
 let installDismissed = false;
@@ -49,6 +55,7 @@ export const useGameStore = defineStore('game', () => {
   const isOnline = ref(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const offlineReady = ref(false);
   const swUpdateAvailable = ref(false);
+  const swUpdatePopupOpen = ref(false);
   const canInstall = ref(false);
   const installPopupOpen = ref(false);
   const isInstalled = ref(
@@ -110,48 +117,82 @@ export const useGameStore = defineStore('game', () => {
   // Settings & persistence
   // -------------------------------------------------------------------------
 
-  function loadSettings(): void {
-    try {
-      const raw = localStorage.getItem(SETTINGS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Record<string, unknown>;
-        if (parsed.mode === 'human' || parsed.mode === 'ai') mode.value = parsed.mode;
-        if (parsed.provider === 'gemini' || parsed.provider === 'openai' || parsed.provider === 'claude') {
-          aiSettings.provider = parsed.provider;
-        }
-        if (typeof parsed.model === 'string' && parsed.model.trim()) aiSettings.model = parsed.model;
-        if (parsed.theme === 'wood' || parsed.theme === 'marble') theme.value = parsed.theme;
-        aiSettings.rememberKey = parsed.rememberKey === true;
-        if (aiSettings.rememberKey && typeof parsed.apiKey === 'string') {
-          aiSettings.apiKey = parsed.apiKey;
-        }
+  async function initialize(): Promise<void> {
+    const savedSettings = await loadSavedSettings();
+    if (savedSettings) {
+      if (savedSettings.mode === 'human' || savedSettings.mode === 'ai') mode.value = savedSettings.mode;
+      if (
+        savedSettings.provider === 'gemini' ||
+        savedSettings.provider === 'openai' ||
+        savedSettings.provider === 'claude'
+      ) {
+        aiSettings.provider = savedSettings.provider;
       }
-    } catch {
-      // Ignore corrupt or unavailable localStorage.
+      if (typeof savedSettings.model === 'string' && savedSettings.model.trim()) {
+        aiSettings.model = savedSettings.model;
+      }
+      if (savedSettings.theme === 'wood' || savedSettings.theme === 'marble') theme.value = savedSettings.theme;
+      if (savedSettings.palette === 'obsidian-crimson' || savedSettings.palette === 'obsidian-ivory') {
+        palette.value = savedSettings.palette;
+      }
+      aiSettings.rememberKey = savedSettings.rememberKey === true;
+      if (aiSettings.rememberKey && typeof savedSettings.apiKey === 'string') {
+        aiSettings.apiKey = savedSettings.apiKey;
+      }
     }
     if (!aiSettings.model.trim()) aiSettings.model = defaultModelFor(aiSettings.provider);
+
+    const savedGame = await loadSavedGame();
+    if (
+      savedGame &&
+      savedGame.status === 'playing' &&
+      savedGame.plies > 0 &&
+      Array.isArray(savedGame.board) &&
+      savedGame.board.length === 8
+    ) {
+      engine.loadState(savedGame);
+      state.value = savedGame;
+      snapshots.value = rebuildSnapshots(savedGame);
+      selected.value = null;
+      aiScheduledForPly = -1;
+      refreshHighlights();
+      maybeRunAI();
+    } else if (savedGame) {
+      await clearSavedGame();
+    }
   }
 
-  function persistSettings(): void {
-    try {
-      if (aiSettings.rememberKey) {
-        localStorage.setItem(
-          SETTINGS_KEY,
-          JSON.stringify({
-            mode: mode.value,
-            provider: aiSettings.provider,
-            model: aiSettings.model,
-            apiKey: aiSettings.apiKey,
-            rememberKey: true,
-            theme: theme.value,
-          }),
-        );
-      } else {
-        // Turning persistence off immediately removes the stored key.
-        localStorage.removeItem(SETTINGS_KEY);
-      }
-    } catch {
-      // Storage may be disabled; in-memory settings continue to work.
+  function rebuildSnapshots(saved: GameState): GameState[] {
+    const history: GameState[] = [];
+    let current = createInitialState();
+    for (const move of saved.moves) {
+      history.push(cloneState(current));
+      current = applyMove(current, move);
+    }
+    return history;
+  }
+
+  function currentUserSettings(): CheckersUserSettings {
+    return {
+      mode: mode.value,
+      provider: aiSettings.provider,
+      model: aiSettings.model.trim() || defaultModelFor(aiSettings.provider),
+      apiKey: aiSettings.rememberKey ? aiSettings.apiKey : '',
+      rememberKey: aiSettings.rememberKey,
+      theme: theme.value,
+      palette: palette.value,
+    };
+  }
+
+  async function persistSettings(): Promise<void> {
+    await saveUserSettings(currentUserSettings());
+  }
+
+  async function persistGame(): Promise<void> {
+    if (state.value.status !== 'playing' || state.value.plies === 0) {
+      await clearSavedGame();
+    } else {
+      await saveGameState(state.value);
     }
   }
 
@@ -163,17 +204,30 @@ export const useGameStore = defineStore('game', () => {
   function setSWUpdate(updater: ((reload: boolean) => Promise<void>) | null): void {
     swUpdater = updater;
     swUpdateAvailable.value = updater !== null;
+    if (updater) {
+      swUpdatePopupOpen.value = true;
+      installPopupOpen.value = false;
+    }
+  }
+
+  function showSWUpdatePopup(): void {
+    if (swUpdateAvailable.value) swUpdatePopupOpen.value = true;
+  }
+
+  function dismissSWUpdatePopup(): void {
+    swUpdatePopupOpen.value = false;
   }
 
   async function applySWUpdate(): Promise<void> {
     if (!swUpdater) return;
+    swUpdatePopupOpen.value = false;
     await swUpdater(true);
   }
 
   function setInstallPrompt(event: BeforeInstallPromptEvent): void {
     deferredInstallPrompt = event;
     canInstall.value = true;
-    if (!installDismissed && !isInstalled.value) installPopupOpen.value = true;
+    if (!installDismissed && !isInstalled.value && !swUpdatePopupOpen.value) installPopupOpen.value = true;
   }
 
   function showInstallPrompt(): void {
@@ -290,6 +344,7 @@ export const useGameStore = defineStore('game', () => {
       snapshots.value = [...snapshots.value, cloneState(state.value)];
       engine.loadState(state.value);
       state.value = applyMove(state.value, move);
+      void persistGame();
       refreshHighlights();
       void scene.value?.setTurnPlayer(state.value.turn);
     } catch (error) {
@@ -341,6 +396,7 @@ export const useGameStore = defineStore('game', () => {
     toast.value = null;
     scene.value?.syncBoard(state.value);
     refreshHighlights();
+    void clearSavedGame();
   }
 
   function undoMove(): void {
@@ -362,6 +418,7 @@ export const useGameStore = defineStore('game', () => {
     selected.value = null;
     scene.value?.syncBoard(previous);
     refreshHighlights();
+    void persistGame();
   }
 
   if (typeof window !== 'undefined') {
@@ -376,8 +433,6 @@ export const useGameStore = defineStore('game', () => {
     });
   }
 
-  loadSettings();
-
   return {
     // state
     state,
@@ -389,6 +444,7 @@ export const useGameStore = defineStore('game', () => {
     isOnline,
     offlineReady,
     swUpdateAvailable,
+    swUpdatePopupOpen,
     canInstall,
     installPopupOpen,
     isInstalled,
@@ -407,8 +463,9 @@ export const useGameStore = defineStore('game', () => {
     canUndo,
     moveLog,
     // actions
-    loadSettings,
+    initialize,
     persistSettings,
+    persistGame,
     setProvider,
     setMode,
     setTheme,
@@ -418,6 +475,8 @@ export const useGameStore = defineStore('game', () => {
     dismissToast,
     setOfflineReady,
     setSWUpdate,
+    showSWUpdatePopup,
+    dismissSWUpdatePopup,
     applySWUpdate,
     setInstallPrompt,
     showInstallPrompt,

@@ -83,7 +83,7 @@ function clearKey(): void {
     <label class="checkbox">
       <input v-model="store.aiSettings.rememberKey" type="checkbox" />
       <span>
-        Remember settings &amp; API key in browser localStorage
+        Remember settings &amp; API key in RxDB (IndexedDB)
         <small>When off, the key stays in memory only and is cleared on reload.</small>
       </span>
     </label>

@@ -55,6 +55,34 @@ export default defineConfig({
         // routes are registered for cross-origin AI API calls.
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         navigateFallback: 'index.html',
+        runtimeCaching: [
+          {
+            urlPattern: ({ request, sameOrigin }) =>
+              sameOrigin && request.destination === 'document',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'checkers-pages',
+              networkTimeoutSeconds: 5,
+              precacheFallback: { fallbackURL: 'index.html' },
+              backgroundSync: {
+                name: 'checkers-page-sync',
+                options: { maxRetentionTime: 60 * 24 * 7 },
+              },
+            },
+          },
+          {
+            urlPattern: ({ request, sameOrigin }) =>
+              sameOrigin && request.destination === 'manifest',
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'checkers-manifest',
+              backgroundSync: {
+                name: 'checkers-manifest-sync',
+                options: { maxRetentionTime: 60 * 24 * 7 },
+              },
+            },
+          },
+        ],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: false,

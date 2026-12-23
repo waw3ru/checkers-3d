@@ -16,6 +16,7 @@ All styling is hand-written **custom SCSS** (variables, mixins, responsive layou
 
 ## What it does
 
+- **Offline-first Vue PWA** — Workbox precaches the app shell, queues failed same-origin requests for background sync on reconnect, and shows a popup when a new version is released. In-progress games and settings are stored in **RxDB** (IndexedDB via Dexie) so you can resume where you left off; saved game state is cleared on a new game or when the game ends.
 - **Human vs. Human (local)** — works completely offline after first load in the Vue PWA.
 - **Human vs. AI** — choose **Google Gemini**, **OpenAI** or **Claude (Anthropic)**, pick or type a model ID, and supply your own API key. The AI receives the exact list of legal moves and returns a strict JSON `moveIndex`; invalid responses retry twice before falling back to a random legal move with a visible status toast.
 - **Standard 8×8 American draughts** — diagonal movement, mandatory captures, full multi-jump chains, king promotion with a golden 3D crown, win/draw detection, undo, and move history.
@@ -81,18 +82,20 @@ checkers/
 
 ## Setup
 
-**Prerequisites:** Node.js ≥ 22.12 (tested on 22 and 24 in CI) and npm ≥ 10 (or pnpm 12+).
+**Prerequisites:** Node.js ≥ 22.12 (tested on 22 and 24 in CI) and pnpm 12+.
 
 ```bash
 git clone <your-repository-url>
 cd checkers
-npm install
+pnpm install
 ```
 
-`npm install` links the three workspace packages (`@checkers/core`, `@checkers/lit-component`, `@checkers/vue-app`) into a single `node_modules`, so changes to `core` immediately affect both UIs.
+`pnpm install` links the three workspace packages (`@checkers/core`, `@checkers/lit-component`, `@checkers/vue-app`), so changes to `core` immediately affect both UIs.
 
 ### Optional: API keys for AI mode
-No keys are needed for **Human vs. Human**. For **Human vs. AI**, open **Menu → Settings**, choose Google Gemini, OpenAI or Claude (Anthropic), pick/enter a model ID (defaults: `gemini-3.5-flash-lite`, `gpt-6-luna`, `claude-sonnet-4-5`), and paste your own key. Keys stay in memory unless you opt into **Remember settings & API key in browser localStorage**. Keys are never hardcoded, logged, or sent anywhere except directly to the chosen provider's official REST endpoint.
+No keys are needed for **Human vs. Human**. For **Human vs. AI**, open **Menu → Settings**, choose Google Gemini, OpenAI or Claude (Anthropic), pick/enter a model ID (defaults: `gemini-3.5-flash-lite`, `gpt-6-luna`, `claude-sonnet-4-5`), and paste your own key. Keys stay in memory unless you opt into **Remember settings & API key in RxDB (IndexedDB)**. Keys are never hardcoded, logged, or sent anywhere except directly to the chosen provider's official REST endpoint.
+
+The `<checkers-3d>` Lit web component never stores game state or settings. Hosts pass `game-state` and `user-settings` inputs and persist the `state-change`, `settings-change`, `game-reset` and `game-over` events in whatever storage they choose.
 
 ---
 

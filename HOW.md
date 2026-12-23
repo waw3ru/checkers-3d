@@ -16,7 +16,7 @@ This document explains **how 3D Checkers was designed and built**, layer by laye
 
 ## 2. Monorepo wiring
 
-Root `package.json` uses npm workspaces; `pnpm-workspace.yaml` makes the same layout work with pnpm:
+Root `package.json` declares `packages/*` workspaces and npm-compatible scripts, with `pnpm-workspace.yaml` and `pnpm-lock.yaml` as the canonical lockfile used by CI:
 
 ```json
 {
@@ -486,7 +486,8 @@ export class Checkers3D extends LitElement {
   @property({ type: String, attribute: 'api-key' }) apiKey = '';
   @property({ type: String, reflect: true }) model = '';
   @property({ type: String, reflect: true }) theme: BoardTheme = 'wood';
-  @property({ type: Boolean, attribute: 'persist-key', reflect: true }) persistKey = false;
+  @property({ type: Object, attribute: 'game-state' }) gameState: GameState | string | null = null;
+  @property({ type: Object, attribute: 'user-settings' }) userSettings: CheckersUserSettings | null = null;
 }
 ```
 
@@ -512,10 +513,12 @@ Standard `CustomEvent`s with `bubbles: true, composed: true` cross the Shadow DO
 this.dispatchEvent(new CustomEvent('move-made', {
   detail: { move, state }, bubbles: true, composed: true,
 }));
-// also: 'game-over' → { winner, status, state }, 'ai-error' → { message, usedFallback, attempts }
+// also: 'state-change' → { state }, 'settings-change' → { settings },
+//       'game-reset' → { state }, 'game-over' → { winner, status, state },
+//       'ai-error' → { message, usedFallback, attempts }
 ```
 
-`firstUpdated()` creates the `ThreeSceneManager`; `updated()` reacts to `theme`/`palette` changes; `disconnectedCallback()` disposes the scene, timers, and window listeners.
+`firstUpdated()` creates the `ThreeSceneManager`; `updated()` reacts to `theme`/`palette`, applies host-supplied `game-state` and `user-settings` inputs, and emits `settings-change` for internal setting changes; `disconnectedCallback()` disposes the scene, timers, and window listeners. The component never writes to localStorage or any database.
 
 ### 7.4 Embedding example
 
@@ -527,9 +530,12 @@ this.dispatchEvent(new CustomEvent('move-made', {
 <script type="module" src="/checkers-3d.js"></script>
 <script type="module">
   const game = document.getElementById('game');
-  game.apiKey = myKeyInput.value; // supplied by your own UI
-  game.addEventListener('move-made', (e) => console.log(e.detail.state.plies));
-  game.addEventListener('game-over', (e) => console.log('Winner:', e.detail.winner));
+  if (savedState) game.gameState = JSON.parse(savedState);
+  if (savedSettings) game.userSettings = JSON.parse(savedSettings);
+  game.addEventListener('state-change', (e) => saveState(e.detail.state));
+  game.addEventListener('settings-change', (e) => saveSettings(e.detail.settings));
+  game.addEventListener('game-reset', () => clearSavedState());
+  game.addEventListener('game-over', () => clearSavedState());
   game.addEventListener('ai-error',  (e) => console.warn(e.detail.message));
 </script>
 ```
@@ -620,6 +626,26 @@ VitePWA({
   workbox: {
     globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
     navigateFallback: 'index.html',
+    runtimeCaching: [
+      {
+        urlPattern: ({ request, sameOrigin }) => sameOrigin && request.destination === 'document',
+        handler: 'NetworkFirst',
+        options: {
+          cacheName: 'checkers-pages',
+          networkTimeoutSeconds: 5,
+          precacheFallback: { fallbackURL: 'index.html' },
+          backgroundSync: { name: 'checkers-page-sync', options: { maxRetentionTime: 10080 } },
+        },
+      },
+      {
+        urlPattern: ({ request, sameOrigin }) => sameOrigin && request.destination === 'manifest',
+        handler: 'StaleWhileRevalidate',
+        options: {
+          cacheName: 'checkers-manifest',
+          backgroundSync: { name: 'checkers-manifest-sync', options: { maxRetentionTime: 10080 } },
+        },
+      },
+    ],
     cleanupOutdatedCaches: true,
     clientsClaim: true,
   },
@@ -627,16 +653,17 @@ VitePWA({
 })
 ```
 
-The production build precaches ~13 entries (app shell, JS/CSS, manifest, icons) and registers a `NavigationRoute` fallback to `index.html`; **no runtime cache intercepts Gemini/OpenAI requests**. `main.ts` registers the service worker:
+The production build precaches ~13 entries (app shell, JS/CSS, manifest, icons), registers a `NavigationRoute` fallback to `index.html`, uses Workbox `BackgroundSyncPlugin` queues to replay failed same-origin page/manifest requests when connectivity returns, and shows an **update popup** when a new service worker is waiting; **no runtime cache intercepts Gemini/OpenAI requests**. `main.ts` registers the service worker and awaits RxDB hydration before mounting:
 
 ```ts
 const updateSW = registerSW({
   onOfflineReady: () => store.setOfflineReady(true),
   onNeedRefresh: () => store.setSWUpdate(() => updateSW(true)),
 });
+await store.initialize();
 ```
 
-The store tracks `isOnline` via `window` `online`/`offline` events; the UI shows an "Offline" chip and an offline card with a one-click switch to Human vs. Human, while `AIService` short-circuits with a clear error instead of retrying. `pages.yml` builds with `--base=/<repo>/vue/`, which Vite propagates to the manifest and service worker registration.
+`src/db/persistence.ts` uses **RxDB** with the Dexie (IndexedDB) storage and AJV validation, storing the current `GameState` and `CheckersUserSettings` in separate collections. The store persists settings changes and every completed move/undo, restores an in-progress game (rebuilding undo snapshots from the move list), and clears the saved game on a new game, win, loss, or draw. The store tracks `isOnline` via `window` `online`/`offline` events; the UI shows an "Offline" chip and an offline card with a one-click switch to Human vs. Human, while `AIService` short-circuits with a clear error instead of retrying. `pages.yml` builds with `--base=/<repo>/vue/`, which Vite propagates to the manifest and service worker registration.
 
 ---
 
@@ -657,7 +684,7 @@ The store tracks `isOnline` via `window` `online`/`offline` events; the UI shows
 | Non-flying kings, crowning ends a chain | Standard American checkers; simpler legal move enumeration | Edit `collectJumpChains` in `CheckersEngine.ts` for international/flying rules |
 | Complete chain per `Move` | Single source of truth for validation, AI index, and animation | Requires step-by-step turn state if partial chains are desired |
 | AI always plays Ivory (white) | Human opens as Obsidian, matching "black moves first" | Swap the `turn !== 'white'` check in both UIs |
-| Keys in memory by default | Avoid accidental persistence of secrets | User opts in via `persist-key` / remember checkbox |
+| Keys in memory by default | Avoid accidental persistence of secrets | Vue app: user opts in via the remember checkbox (RxDB); Lit component: host decides via `settings-change` |
 | `registerType: 'prompt'` | No forced reload during a match | Switch to `'autoUpdate'` in `vite.config.ts` if desired |
 
 ---
