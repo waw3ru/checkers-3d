@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import {
   Bot,
+  Download,
   Hammer,
   Palette,
   Plus,
@@ -10,6 +11,7 @@ import {
   Users,
   WifiOff,
 } from '@lucide/vue';
+import { AI_PROVIDER_LABELS } from '@checkers/core';
 import type { BoardTheme } from '@checkers/core';
 import { useGameStore } from '../stores/game';
 
@@ -91,7 +93,7 @@ function onThemeChange(event: Event): void {
     <div v-if="store.mode === 'ai'" class="ai-card">
       <div class="ai-meta">
         <span class="dot" :class="{ active: store.aiThinking }"></span>
-        <strong>{{ store.aiSettings.provider === 'gemini' ? 'Google Gemini' : 'OpenAI' }}</strong>
+        <strong>{{ AI_PROVIDER_LABELS[store.aiSettings.provider] }}</strong>
         <code>{{ store.aiSettings.model }}</code>
       </div>
       <p v-if="store.aiSettings.apiKey" class="key-state configured">API key configured</p>
@@ -102,6 +104,16 @@ function onThemeChange(event: Event): void {
         Configure AI settings
       </button>
     </div>
+
+    <button
+      v-if="store.canInstall && !store.isInstalled"
+      type="button"
+      class="install-link"
+      @click="store.showInstallPrompt()"
+    >
+      <Download :size="14" />
+      Install game on this device
+    </button>
 
     <p class="help">
       <Hammer :size="13" />
@@ -303,6 +315,14 @@ function onThemeChange(event: Event): void {
     padding: 0.35rem 0.6rem;
     font-size: 0.74rem;
   }
+}
+
+.install-link {
+  @include m.button-primary;
+  gap: 0.4rem;
+  align-self: flex-start;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.76rem;
 }
 
 .help {

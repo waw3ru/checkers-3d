@@ -23,6 +23,9 @@ import type {
 
 const SETTINGS_KEY = 'checkers3d:vue:settings';
 
+let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+let installDismissed = false;
+
 export interface MoveLogEntry {
   number: number;
   player: 'black' | 'white';
@@ -46,6 +49,13 @@ export const useGameStore = defineStore('game', () => {
   const isOnline = ref(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const offlineReady = ref(false);
   const swUpdateAvailable = ref(false);
+  const canInstall = ref(false);
+  const installPopupOpen = ref(false);
+  const isInstalled = ref(
+    typeof window !== 'undefined' &&
+      (window.matchMedia('(display-mode: standalone)').matches ||
+        (navigator as Navigator & { standalone?: boolean }).standalone === true),
+  );
   let swUpdater: ((reload: boolean) => Promise<void>) | null = null;
 
   const mode = ref<'human' | 'ai'>('human');
@@ -106,7 +116,7 @@ export const useGameStore = defineStore('game', () => {
       if (raw) {
         const parsed = JSON.parse(raw) as Record<string, unknown>;
         if (parsed.mode === 'human' || parsed.mode === 'ai') mode.value = parsed.mode;
-        if (parsed.provider === 'gemini' || parsed.provider === 'openai') {
+        if (parsed.provider === 'gemini' || parsed.provider === 'openai' || parsed.provider === 'claude') {
           aiSettings.provider = parsed.provider;
         }
         if (typeof parsed.model === 'string' && parsed.model.trim()) aiSettings.model = parsed.model;
@@ -158,6 +168,43 @@ export const useGameStore = defineStore('game', () => {
   async function applySWUpdate(): Promise<void> {
     if (!swUpdater) return;
     await swUpdater(true);
+  }
+
+  function setInstallPrompt(event: BeforeInstallPromptEvent): void {
+    deferredInstallPrompt = event;
+    canInstall.value = true;
+    if (!installDismissed && !isInstalled.value) installPopupOpen.value = true;
+  }
+
+  function showInstallPrompt(): void {
+    if (canInstall.value && !isInstalled.value) installPopupOpen.value = true;
+  }
+
+  function dismissInstallPrompt(): void {
+    installDismissed = true;
+    installPopupOpen.value = false;
+  }
+
+  async function installGame(): Promise<void> {
+    const event = deferredInstallPrompt;
+    if (!event) return;
+    deferredInstallPrompt = null;
+    installPopupOpen.value = false;
+    try {
+      await event.prompt();
+      const choice = await event.userChoice;
+      if (choice.outcome === 'accepted') isInstalled.value = true;
+      else installDismissed = true;
+    } catch {
+      showToast('The install prompt could not be opened.', 'error');
+    }
+  }
+
+  function markInstalled(): void {
+    deferredInstallPrompt = null;
+    canInstall.value = false;
+    installPopupOpen.value = false;
+    isInstalled.value = true;
   }
 
   function setProvider(provider: AIProvider): void {
@@ -342,6 +389,9 @@ export const useGameStore = defineStore('game', () => {
     isOnline,
     offlineReady,
     swUpdateAvailable,
+    canInstall,
+    installPopupOpen,
+    isInstalled,
     mode,
     theme,
     palette,
@@ -369,6 +419,11 @@ export const useGameStore = defineStore('game', () => {
     setOfflineReady,
     setSWUpdate,
     applySWUpdate,
+    setInstallPrompt,
+    showInstallPrompt,
+    dismissInstallPrompt,
+    installGame,
+    markInstalled,
     handleSquareClick,
     commitMove,
     maybeRunAI,

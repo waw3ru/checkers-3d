@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { Eye, EyeOff, KeyRound, ShieldCheck, Trash2 } from '@lucide/vue';
-import { AI_MODEL_PRESETS } from '@checkers/core';
+import { AI_MODEL_PRESETS, AI_PROVIDER_LABELS } from '@checkers/core';
 import type { AIProvider } from '@checkers/core';
 import { useGameStore } from '../stores/game';
 
@@ -41,8 +41,7 @@ function clearKey(): void {
       <label class="field">
         <span style="margin-bottom: 10px">AI provider</span>
         <select :value="store.aiSettings.provider" @change="onProviderChange">
-          <option value="gemini">Google Gemini</option>
-          <option value="openai">OpenAI</option>
+          <option v-for="(label, id) in AI_PROVIDER_LABELS" :key="id" :value="id">{{ label }}</option>
         </select>
       </label>
 
@@ -68,7 +67,7 @@ function clearKey(): void {
           v-model="store.aiSettings.apiKey"
           :type="showKey ? 'text' : 'password'"
           autocomplete="off"
-          placeholder="Paste your own Gemini / OpenAI API key"
+          :placeholder="`Paste your own ${AI_PROVIDER_LABELS[store.aiSettings.provider]} API key`"
           @change="store.persistSettings()"
         />
         <button type="button" :aria-label="showKey ? 'Hide key' : 'Show key'" @click="showKey = !showKey">

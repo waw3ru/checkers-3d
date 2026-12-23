@@ -179,7 +179,7 @@ async function copySnippet(key: string, text: string): Promise<void> {
       <p class="note">
         <strong>Security:</strong> pass the API key from your own UI (or set
         <code>persist-key</code> to let the user opt into localStorage). Keys are sent directly
-        from the browser to Gemini/OpenAI and are never bundled into the component.
+        from the browser to Gemini, OpenAI or Claude and are never bundled into the component.
       </p>
     </section>
   </div>

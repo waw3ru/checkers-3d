@@ -7,7 +7,7 @@
  *
  * Attributes / reactive properties:
  *   mode         "human" | "ai"            (default "human")
- *   ai-provider  "gemini" | "openai"       (default "gemini")
+ *   ai-provider  "gemini" | "openai" | "claude" (default "gemini")
  *   api-key      string                    (user-supplied; never hardcoded)
  *   model        string                    (defaults to provider's fast model)
  *   theme        "wood" | "marble"         (default "wood")
@@ -30,6 +30,7 @@ import type {
 import {
   AIService,
   AI_MODEL_PRESETS,
+  AI_PROVIDER_LABELS,
   CheckersEngine,
   LIT_ATTRIBUTES,
   LIT_EVENTS,
@@ -462,7 +463,7 @@ export class Checkers3D extends LitElement {
             <div class="info-card">
               <div class="head">
                 ${lucide('bot', 15)}
-                ${this.aiProvider === 'gemini' ? 'Google Gemini' : 'OpenAI'}
+                ${AI_PROVIDER_LABELS[this.aiProvider]}
                 <code>${this.model || defaultModelFor(this.aiProvider)}</code>
               </div>
               ${this.lastReasoning ? html`<p class="reasoning">${this.lastReasoning}</p>` : ''}
@@ -517,8 +518,9 @@ export class Checkers3D extends LitElement {
         <label class="field">
           <span class="label">AI provider</span>
           <select .value=${this.aiProvider} @change=${this.onProviderChange}>
-            <option value="gemini">Google Gemini</option>
-            <option value="openai">OpenAI</option>
+            ${Object.entries(AI_PROVIDER_LABELS).map(
+              ([id, label]) => html`<option value=${id}>${label}</option>`,
+            )}
           </select>
         </label>
         <label class="field">
@@ -544,7 +546,7 @@ export class Checkers3D extends LitElement {
             .value=${this.apiKey}
             @change=${this.onApiKeyChange}
             autocomplete="off"
-            placeholder="Paste your own Gemini / OpenAI API key"
+            placeholder="Paste your own Gemini, OpenAI or Claude API key"
           />
           <button type="button" @click=${() => (this.showKey = !this.showKey)}>
             ${this.showKey ? lucide('eyeOff', 15) : lucide('eye', 15)}
@@ -726,7 +728,7 @@ export class Checkers3D extends LitElement {
           <p class="note">
             <strong>Security:</strong> pass the API key from your own UI (or set
             <code>persist-key</code> to let the user opt into localStorage). Keys are sent directly
-            from the browser to Gemini/OpenAI and are never bundled into the component.
+            from the browser to Gemini, OpenAI or Claude and are never bundled into the component.
           </p>
         </section>
       </div>

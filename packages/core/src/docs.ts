@@ -117,7 +117,7 @@ export const LIT_ATTRIBUTES: readonly DocRow[] = [
   },
   {
     name: 'ai-provider',
-    type: '"gemini" | "openai"',
+    type: '"gemini" | "openai" | "claude"',
     defaultValue: '"gemini"',
     description: 'Which AI API the component calls on Ivory\'s turn.',
   },
@@ -131,7 +131,7 @@ export const LIT_ATTRIBUTES: readonly DocRow[] = [
     name: 'model',
     type: 'string',
     defaultValue: 'provider fast model',
-    description: 'Model ID (e.g. gemini-3.5-flash-lite or gpt-6-luna). Empty uses the default.',
+    description: 'Model ID (e.g. gemini-3.5-flash-lite, gpt-6-luna or claude-sonnet-4-5). Empty uses the default.',
   },
   {
     name: 'theme',

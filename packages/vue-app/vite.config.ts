@@ -1,10 +1,34 @@
 import { defineConfig } from 'vite';
+import type { Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
+
+function staleHtmlProxyGuard(): Plugin {
+  return {
+    name: 'stale-html-proxy-guard',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = (req as { url?: string }).url;
+        if (!url || !/[?&]html-proxy\b/.test(url)) return next();
+        const match = /[?&]html-proxy=?(?:&(?:inline-css|style-attr))?&index=(\d+)\.(js|css)/.exec(url);
+        if (!match) return next();
+
+        const known = await server.environments.client.moduleGraph.getModuleByUrl(url);
+        if (known) return next();
+        res.statusCode = 200;
+        res.setHeader('Content-Type', match[2] === 'css' ? 'text/css' : 'application/javascript');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(match[2] === 'css' ? '' : 'export {};');
+      });
+    },
+  };
+}
 
 export default defineConfig({
   plugins: [
     vue(),
+    staleHtmlProxyGuard(),
     VitePWA({
       // 'prompt' avoids reloading mid-game when a new version is deployed;
       // the UI shows a banner so the player chooses when to update.
@@ -13,7 +37,7 @@ export default defineConfig({
         name: '3D Checkers — Vue Edition',
         short_name: '3D Checkers',
         description:
-          'Offline-capable 3D Checkers with local Human vs. Human play and optional Gemini/OpenAI AI.',
+          'Offline-capable 3D Checkers with local Human vs. Human play and optional Gemini, OpenAI or Claude AI.',
         theme_color: '#0b0f16',
         background_color: '#0b0f16',
         display: 'standalone',

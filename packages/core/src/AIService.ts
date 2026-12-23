@@ -1,15 +1,15 @@
 /**
  * AIService.ts
  * ---------------------------------------------------------------------------
- * Unified client for Google Gemini and OpenAI chat/completion APIs.
+ * Unified client for Google Gemini, OpenAI and Anthropic Claude chat APIs.
  *
  * Reliability strategy:
  *  1. The engine's EXACT list of legal moves is sent to the model together with
  *     a FEN-like board diagram. Each move is given a `moveIndex`.
  *  2. The model is instructed to answer with strict JSON:
  *       { "moveIndex": 2, "reasoning": "..." }
- *     Both APIs are asked for JSON-mode output (Gemini responseSchema / OpenAI
- *     response_format: json_object).
+ *     Gemini and OpenAI are asked for JSON-mode output (responseSchema /
+ *     response_format: json_object); Claude is instructed to return strict JSON.
  *  3. The response is parsed defensively, and `moveIndex` is validated against
  *     the legal move list. On a malformed response or network/API error we retry
  *     up to 2 times with an explicit correction message, then gracefully fall
@@ -23,7 +23,7 @@
 import type { GameState, Move } from './CheckersEngine.js';
 import { boardToNotation, moveToNotation, squareToNotation } from './CheckersEngine.js';
 
-export type AIProvider = 'gemini' | 'openai';
+export type AIProvider = 'gemini' | 'openai' | 'claude';
 
 export interface AISettings {
   provider: AIProvider;
@@ -48,6 +48,13 @@ export interface AIResult {
 export const AI_MODEL_PRESETS: Record<AIProvider, readonly string[]> = {
   gemini: ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-2.5-flash'],
   openai: ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-4o-mini'],
+  claude: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-5'],
+};
+
+export const AI_PROVIDER_LABELS: Record<AIProvider, string> = {
+  gemini: 'Google Gemini',
+  openai: 'OpenAI',
+  claude: 'Claude (Anthropic)',
 };
 
 export function defaultModelFor(provider: AIProvider): string {
@@ -233,6 +240,52 @@ async function callOpenAI(settings: AISettings, transcript: ChatTranscript): Pro
   return text;
 }
 
+async function callClaude(settings: AISettings, transcript: ChatTranscript): Promise<string> {
+  const messages: Array<{ role: 'user' | 'assistant'; content: string }> = [
+    { role: 'user', content: transcript.user },
+  ];
+  if (transcript.assistant) {
+    messages.push({ role: 'assistant', content: transcript.assistant });
+    messages.push({
+      role: 'user',
+      content:
+        'That response was invalid. Reply again with strict JSON: {"moveIndex": <integer>, "reasoning": "<short sentence>"}.',
+    });
+  }
+
+  const response = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': settings.apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify({
+      model: settings.model,
+      max_tokens: 512,
+      temperature: 0.2,
+      system: SYSTEM_PROMPT,
+      messages,
+    }),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as {
+    error?: { message?: string };
+    content?: Array<{ type?: string; text?: string }>;
+  };
+  if (!response.ok) {
+    throw new Error(data.error?.message || `Claude request failed (HTTP ${response.status}).`);
+  }
+  const text = data.content
+    ?.filter((block) => block.type === 'text')
+    .map((block) => block.text ?? '')
+    .join('')
+    .trim();
+  if (!text) throw new Error('Claude returned an empty response.');
+  return text;
+}
+
 export class AIService {
   /**
    * Ask the configured provider for a move, with up to 2 retries and a random
@@ -278,7 +331,9 @@ export class AIService {
         const raw =
           settings.provider === 'gemini'
             ? await callGemini(settings, transcript)
-            : await callOpenAI(settings, transcript);
+            : settings.provider === 'openai'
+              ? await callOpenAI(settings, transcript)
+              : await callClaude(settings, transcript);
         lastRaw = raw;
         const validated = validateResponse(raw, legalMoves);
         return { ...validated, attempts, usedFallback: false };

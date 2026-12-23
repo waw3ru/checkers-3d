@@ -17,7 +17,7 @@ All styling is hand-written **custom SCSS** (variables, mixins, responsive layou
 ## What it does
 
 - **Human vs. Human (local)** — works completely offline after first load in the Vue PWA.
-- **Human vs. AI** — choose **Google Gemini** or **OpenAI**, pick or type a model ID, and supply your own API key. The AI receives the exact list of legal moves and returns a strict JSON `moveIndex`; invalid responses retry twice before falling back to a random legal move with a visible status toast.
+- **Human vs. AI** — choose **Google Gemini**, **OpenAI** or **Claude (Anthropic)**, pick or type a model ID, and supply your own API key. The AI receives the exact list of legal moves and returns a strict JSON `moveIndex`; invalid responses retry twice before falling back to a random legal move with a visible status toast.
 - **Standard 8×8 American draughts** — diagonal movement, mandatory captures, full multi-jump chains, king promotion with a golden 3D crown, win/draw detection, undo, and move history.
 - **3D board** — procedural wood/marble textures, raised frame, turned lathe pieces (matte obsidian vs. polished ivory/crimson), directional + ambient lighting, soft shadows, hover/selection highlights, glowing legal-move rings, smooth slide/jump/capture animations, and a camera that automatically turns to face the player whose turn it is.
 - **Full-bleed UI** — the Three.js canvas fills the viewport; a floating menu button opens an animated, resizable popup with **Controls / Move history / Settings / Docs** tabs and a contrasting attribution footer.
@@ -51,7 +51,7 @@ checkers/
    │  └─ src/
    │     ├─ CheckersEngine.ts   # Board state, legal moves, captures, win/draw
    │     ├─ ThreeSceneManager.ts# Three.js scene, raycasting, animations, camera
-   │     ├─ AIService.ts        # Gemini + OpenAI client, retries, fallback
+   │     ├─ AIService.ts        # Gemini + OpenAI + Claude client, retries, fallback
    │     ├─ docs.ts             # Shared Docs tab content & code snippets
    │     └─ index.ts
    ├─ lit-component/            # @checkers/lit-component
@@ -92,7 +92,7 @@ npm install
 `npm install` links the three workspace packages (`@checkers/core`, `@checkers/lit-component`, `@checkers/vue-app`) into a single `node_modules`, so changes to `core` immediately affect both UIs.
 
 ### Optional: API keys for AI mode
-No keys are needed for **Human vs. Human**. For **Human vs. AI**, open **Menu → Settings**, choose Google Gemini or OpenAI, pick/enter a model ID (defaults: `gemini-3.5-flash-lite`, `gpt-6-luna`), and paste your own key. Keys stay in memory unless you opt into **Remember settings & API key in browser localStorage**. Keys are never hardcoded, logged, or sent anywhere except directly to the chosen provider's official REST endpoint.
+No keys are needed for **Human vs. Human**. For **Human vs. AI**, open **Menu → Settings**, choose Google Gemini, OpenAI or Claude (Anthropic), pick/enter a model ID (defaults: `gemini-3.5-flash-lite`, `gpt-6-luna`, `claude-sonnet-4-5`), and paste your own key. Keys stay in memory unless you opt into **Remember settings & API key in browser localStorage**. Keys are never hardcoded, logged, or sent anywhere except directly to the chosen provider's official REST endpoint.
 
 ---
 

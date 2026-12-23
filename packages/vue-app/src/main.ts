@@ -15,4 +15,10 @@ const updateSW = registerSW({
   onNeedRefresh: () => store.setSWUpdate(() => updateSW(true)),
 });
 
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  store.setInstallPrompt(event);
+});
+window.addEventListener('appinstalled', () => store.markInstalled());
+
 createApp(App).use(pinia).mount('#app');

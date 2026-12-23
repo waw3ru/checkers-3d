@@ -4,6 +4,7 @@ import { RefreshCw, SlidersHorizontal, WifiOff } from '@lucide/vue';
 import { useGameStore } from './stores/game';
 import GameBoardCanvas from './components/GameBoardCanvas.vue';
 import GamePanel from './components/GamePanel.vue';
+import InstallPrompt from './components/InstallPrompt.vue';
 
 const panelOpen = ref(false);
 const settingsTab = ref<'controls' | 'history' | 'settings' | 'docs'>('controls');
@@ -44,6 +45,8 @@ function openPanel(tab: 'controls' | 'history' | 'settings' | 'docs' = 'controls
       :initial-tab="settingsTab"
       @close="panelOpen = false"
     />
+
+    <InstallPrompt />
   </main>
 </template>
 
