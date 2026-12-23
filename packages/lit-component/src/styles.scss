@@ -807,7 +807,8 @@ $radius: 12px;
 // Deliberately contrasting light parchment/gold band against the dark glass UI.
 .contrast-footer {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
+  justify-content: space-between;
   gap: 0.65rem;
   padding: 0.9rem 1.15rem 1rem;
   color: #1b1d24;
