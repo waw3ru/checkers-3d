@@ -1053,13 +1053,7 @@ export class Checkers3D extends LitElement {
                         <strong>3D Checkers (Draughts) · Standard 8×8</strong>
                       </div>
                     </div>
-                    <div class="footer-item">
-                      ${lucide('code', 16)}
-                      <div>
-                        <span class="kicker">Built with</span>
-                        <strong>Three.js · Lit · TypeScript</strong>
-                      </div>
-                    </div>
+
                     <div class="footer-item">
                       ${lucide('user', 16)}
                       <div>
