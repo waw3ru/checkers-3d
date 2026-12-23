@@ -1,6 +1,7 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import { registerSW } from 'virtual:pwa-register';
+import '@checkers/lit-component';
 import App from './App.vue';
 import { useGameStore } from './stores/game';
 import './styles/main.scss';
@@ -21,6 +22,13 @@ window.addEventListener('beforeinstallprompt', (event) => {
 });
 window.addEventListener('appinstalled', () => store.markInstalled());
 
-await store.initialize();
+try {
+  await store.initialize();
+} catch (error) {
+  store.showToast(
+    error instanceof Error ? `Saved data could not be restored: ${error.message}` : 'Saved data could not be restored.',
+    'error',
+  );
+}
 
 createApp(App).use(pinia).mount('#app');

@@ -27,7 +27,13 @@ function staleHtmlProxyGuard(): Plugin {
 
 export default defineConfig({
   plugins: [
-    vue(),
+    vue({
+      template: {
+        compilerOptions: {
+          isCustomElement: (tag) => tag === 'checkers-3d',
+        },
+      },
+    }),
     staleHtmlProxyGuard(),
     VitePWA({
       // 'prompt' avoids reloading mid-game when a new version is deployed;

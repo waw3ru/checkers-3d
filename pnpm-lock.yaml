@@ -58,6 +58,9 @@ importers:
         specifier: ^0.188.0
         version: 0.188.0
     devDependencies:
+      '@playwright/test':
+        specifier: ^1.66.1
+        version: 1.66.1
       sass:
         specifier: ^1.109.0
         version: 1.109.0
@@ -66,13 +69,16 @@ importers:
         version: 5.9.3
       vite:
         specifier: ^8.4.5
-        version: 8.4.5(sass@1.109.0)(terser@5.51.4)
+        version: 8.4.5(@types/node@26.6.12)(sass@1.109.0)(terser@5.51.4)
 
   packages/vue-app:
     dependencies:
       '@checkers/core':
         specifier: workspace:*
         version: link:../core
+      '@checkers/lit-component':
+        specifier: workspace:*
+        version: link:../lit-component
       '@lucide/vue':
         specifier: ^1.95.0
         version: 1.95.0(vue@3.5.48(typescript@5.9.3))
@@ -85,9 +91,6 @@ importers:
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
-      three:
-        specifier: ^0.188.0
-        version: 0.188.0
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@5.9.3)
@@ -837,6 +840,11 @@ packages:
   '@parcel/watcher@2.6.0':
     resolution: {integrity: sha512-7FNeNl8NCE7aINx7WXiKQrPYZWC/hvrTsmk6zmxbI7LTXE7hVek/n8AfVgpe2y82zl3w0HvCHN0bVKMBoJcC0w==}
     engines: {node: '>= 10.0.0'}
+
+  '@playwright/test@1.66.1':
+    resolution: {integrity: sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   '@rolldown/binding-android-arm-eabi@1.5.1':
     resolution: {integrity: sha512-ZGJ1GJMeVhFHiNbnHbct7YzanG2lBXfP1hiKVck278QOe2jQhPttXQ+euA1UbwrR9QgL057bMzJZVICpFnbXAQ==}
@@ -2345,6 +2353,16 @@ packages:
       typescript:
         optional: true
 
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  playwright@1.66.1:
+    resolution: {integrity: sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   possible-typed-array-names@1.1.0:
     resolution: {integrity: sha512-/+5VFTchJDoVj3bhoqi6UeymcD00DAwb1nJwamzPvHEszJ4FpF6SNNbUbOS8yI56qHzdV8eK0qEfOSiodkTdxg==}
     engines: {node: '>= 0.4'}
@@ -3763,6 +3781,10 @@ snapshots:
       '@parcel/watcher-win32-arm64': 2.6.0
       '@parcel/watcher-win32-x64': 2.6.0
     optional: true
+
+  '@playwright/test@1.66.1':
+    dependencies:
+      playwright: 1.66.1
 
   '@rolldown/binding-android-arm-eabi@1.5.1':
     optional: true
@@ -5223,6 +5245,12 @@ snapshots:
     optionalDependencies:
       typescript: 5.9.3
 
+  playwright-core@1.66.1: {}
+
+  playwright@1.66.1:
+    dependencies:
+      playwright-core: 1.66.1
+
   possible-typed-array-names@1.1.0: {}
 
   postcss-selector-parser@7.2.1:
@@ -5738,19 +5766,6 @@ snapshots:
       tinyglobby: 0.2.17
     optionalDependencies:
       '@types/node': 26.6.12
-      fsevents: 2.3.3
-      napi-windows-process-start-time: 0.1.0
-      sass: 1.109.0
-      terser: 5.51.4
-
-  vite@8.4.5(sass@1.109.0)(terser@5.51.4):
-    dependencies:
-      lightningcss: 1.33.0
-      picomatch: 4.0.7
-      postcss: 8.5.35
-      rolldown: 1.5.1
-      tinyglobby: 0.2.17
-    optionalDependencies:
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
       sass: 1.109.0

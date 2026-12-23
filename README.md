@@ -5,7 +5,7 @@ A full-featured **3D Checkers** game built with **Three.js**, available in two i
 | Implementation | Stack | Output |
 | --- | --- | --- |
 | **Lit Web Component** | Three.js + Lit + TypeScript | Reusable `<checkers-3d>` custom element (`dist-lib/checkers-3d.js`) + demo page |
-| **Full Vue App** | Three.js + Vue 3 + Pinia + TypeScript | Installable PWA with offline Human vs. Human play |
+| **Full Vue App** | Lit + Three.js game element hosted by Vue 3 + Pinia | Installable PWA with offline Human vs. Human play |
 
 All styling is hand-written **custom SCSS** (variables, mixins, responsive layout) — no CSS or UI component frameworks are used. Icons are **Lucide**.
 
@@ -20,8 +20,9 @@ All styling is hand-written **custom SCSS** (variables, mixins, responsive layou
 - **Human vs. Human (local)** — works completely offline after first load in the Vue PWA.
 - **Human vs. AI** — choose **Google Gemini**, **OpenAI** or **Claude (Anthropic)**, pick or type a model ID, and supply your own API key. The AI receives the exact list of legal moves and returns a strict JSON `moveIndex`; invalid responses retry twice before falling back to a random legal move with a visible status toast.
 - **Standard 8×8 American draughts** — diagonal movement, mandatory captures, full multi-jump chains, king promotion with a golden 3D crown, win/draw detection, undo, and move history.
+- **Optional rule variants** — the default is Classic American; presets and plain-language switches cover flying kings, optional captures, jump-chain behavior, backward captures, longest-capture selection, and the quiet-move draw limit.
 - **3D board** — procedural wood/marble textures, raised frame, turned lathe pieces (matte obsidian vs. polished ivory/crimson), directional + ambient lighting, soft shadows, hover/selection highlights, glowing legal-move rings, smooth slide/jump/capture animations, and a camera that automatically turns to face the player whose turn it is.
-- **Full-bleed UI** — the Three.js canvas fills the viewport; a floating menu button opens an animated, resizable popup with **Controls / Move history / Settings / Docs** tabs and a contrasting attribution footer.
+- **Shared Lit UI** — both the standalone demo and Vue PWA use `<checkers-3d>` for the game UI and renderer. The Vue Pinia store bridges component state/settings to RxDB and owns app-level PWA lifecycle; a startup splash appears before the game is ready.
 - **In-app Docs** — beginner-friendly illustrated rules plus technical `<checkers-3d>` integration examples.
 
 ### Explicit rule choices
@@ -30,6 +31,7 @@ All styling is hand-written **custom SCSS** (variables, mixins, responsive layou
 - Multi-jump chains must be completed; crowning during a chain ends the turn.
 - 40 full moves per side without a capture or a man move ⇒ draw; no pieces or no legal moves ⇒ opponent wins.
 - Obsidian (black) moves first and is always the human side in AI mode.
+- These are the defaults; the match Settings tab offers named variants and individual overrides.
 
 ---
 
@@ -51,6 +53,7 @@ checkers/
    ├─ core/                     # @checkers/core (zero UI framework deps)
    │  └─ src/
    │     ├─ CheckersEngine.ts   # Board state, legal moves, captures, win/draw
+   │     ├─ Rules.ts            # Defaults, presets, and optional rule variants
    │     ├─ ThreeSceneManager.ts# Three.js scene, raycasting, animations, camera
    │     ├─ AIService.ts        # Gemini + OpenAI + Claude client, retries, fallback
    │     ├─ docs.ts             # Shared Docs tab content & code snippets
@@ -59,6 +62,8 @@ checkers/
    │  ├─ index.html             # Minimal <checkers-3d> demo page
    │  ├─ vite.config.ts         # Demo build
    │  ├─ vite.lib.config.ts     # ESM library build (dist-lib/checkers-3d.js)
+   │  ├─ playwright.config.ts   # Headless Chromium E2E configuration
+   │  ├─ tests/                 # Lit component browser tests
    │  └─ src/{checkers-3d.ts,styles.scss,demo.ts,demo.scss}
    └─ vue-app/                  # @checkers/vue-app (PWA)
       ├─ index.html
@@ -67,14 +72,10 @@ checkers/
       └─ src/
          ├─ main.ts             # Pinia + registerSW
          ├─ stores/game.ts      # useGameStore
-         ├─ App.vue             # Full-bleed canvas + floating menu
+         ├─ App.vue             # Lit element host + PWA lifecycle prompts
          ├─ components/
-         │  ├─ GameBoardCanvas.vue
-         │  ├─ GamePanel.vue    # Animated resizable tabbed popup + footer
-         │  ├─ ControlPanel.vue
-         │  ├─ MoveHistory.vue
-         │  ├─ SettingsPanel.vue
-         │  └─ DocsPanel.vue
+         │  ├─ InstallPrompt.vue
+         │  └─ UpdatePrompt.vue
          └─ styles/{_variables,_mixins,main}.scss
 ```
 
@@ -130,24 +131,17 @@ Build outputs:
 npm run lint        # ESLint (TypeScript + Vue flat config)
 npm run typecheck   # tsc for core & Lit, vue-tsc for Vue
 npm run build       # Full production build of both implementations
+pnpm --filter @checkers/lit-component exec playwright install chromium # one-time browser setup
+pnpm --filter @checkers/lit-component test:e2e # headless Chromium smoke tests
 ```
 
-There is no test framework dependency; the pure `CheckersEngine` and `AIService` modules can be exercised directly in Node (Node ≥ 22 type stripping) or via the browser console:
-
-```js
-import { createInitialState, getLegalMoves, applyMove } from './packages/core/src/CheckersEngine.ts';
-
-const state = createInitialState();
-const moves = getLegalMoves(state); // 7 opening moves for Obsidian
-const next = applyMove(state, moves[0]);
-console.log(next.turn, next.plies, getLegalMoves(next).length);
-```
+The Playwright suite runs the Lit demo in headless Chromium using SwiftShader for low-overhead WebGL support. If Chromium is already installed locally, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable to skip the browser download.
 
 Manual verification checklist:
 1. **Human vs. Human:** select a piece, move to a glowing ring; verify mandatory capture, multi-jump animation, king crown, auto camera rotation per turn, undo, and move history.
 2. **AI mode:** enter a key, play as Obsidian; verify AI reasoning toast, retry/fallback behavior on an invalid key (random legal move + `ai-error` event), and graceful offline message.
 3. **PWA/offline:** build and preview the Vue app, load it once online until "App cached — Human vs. Human is fully playable offline", then disable the network and reload — a full local game must still work.
-4. **Lit element:** add `<checkers-3d mode="human">` to any HTML page, import `dist-lib/checkers-3d.js`, and listen for `move-made`, `game-over`, `ai-error`.
+4. **Lit element:** add `<checkers-3d mode="human">` to any HTML page, import `dist-lib/checkers-3d.js`, and listen for `component-ready`, `move-made`, `game-over`, `ai-error`.
 
 ---
 

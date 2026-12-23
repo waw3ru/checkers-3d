@@ -546,67 +546,21 @@ this.dispatchEvent(new CustomEvent('move-made', {
 
 ## 8. Vue 3 + Pinia app — `packages/vue-app`
 
-### 8.1 Setup store with an imperative WebGL bridge
+### 8.1 Lit game element hosted by Vue
 
-`useGameStore` is a Pinia setup store holding reactive `GameState`, settings, toast, online status, and PWA update flags. The `ThreeSceneManager` is kept in a **`shallowRef`** so Vue never deep-proxies WebGL objects:
+The Vue app imports `@checkers/lit-component` once in `main.ts` and renders `<checkers-3d>` as its game UI. The Lit element owns the shared game interaction, engine instance and `ThreeSceneManager`; the Vue app no longer has a second board renderer or duplicate controls/settings/history/docs UI.
 
-```ts
-const engine = new CheckersEngine(createInitialState()); // outside reactivity
-const state = ref<GameState>(cloneState(engine.state));
-const scene = shallowRef<ThreeSceneManager | null>(null);
+Pinia owns the Vue app's hydrated game snapshot, user settings, persistence coordination, and PWA state. `App.vue` passes saved settings and an in-progress game state to the element as properties. It listens for `state-change`, `game-reset`, and `settings-change` to update Pinia and persist via RxDB. This keeps the standalone custom element storage-agnostic while the Vue host retains its app-level state responsibilities.
 
-function registerScene(manager: ThreeSceneManager | null): void {
-  scene.value = manager;
-  if (manager) manager.syncBoard(state.value);
-  refreshHighlights();
-  maybeRunAI();
-}
-```
+### 8.2 Startup splash and component readiness
 
-`GameBoardCanvas.vue` creates and registers the manager on `onMounted`, watches `store.theme`, and calls `store.registerScene(null); manager.dispose();` on `onBeforeUnmount`.
+`index.html` renders the splash before Vue or the service worker loads, avoiding an empty first paint in both browser tabs and installed app launches. The app keeps it visible while Pinia hydrates and the Lit element attempts WebGL initialization. Lit emits `component-ready` after its first render and initialization attempt; the Vue host then removes the overlay. A WebGL initialization error is surfaced by the element rather than leaving the splash stuck.
 
-### 8.2 Turn sequencing & undo
+The manifest's `background_color`, `theme_color`, standalone display mode, and square application icons provide native launch-screen assets where the platform supports generated PWA splash screens. The in-app splash remains the consistent browser/PWA experience.
 
-```ts
-async function commitMove(move: Move): Promise<void> {
-  isAnimating.value = true;
-  selected.value = null;
-  refreshHighlights();
-  try {
-    await scene.value?.animateMove(move);          // visual animation first
-    snapshots.value = [...snapshots.value, cloneState(state.value)];
-    engine.loadState(state.value);
-    state.value = applyMove(state.value, move);    // then immutable state update
-    refreshHighlights();
-    void scene.value?.setTurnPlayer(state.value.turn); // smoothly turn camera
-  } catch (error) { showToast(String(error), 'error'); }
-  finally { isAnimating.value = false; }
-  maybeRunAI();
-}
-```
+### 8.3 App-level Vue components and styles
 
-`aiScheduledForPly` guards against double-triggering an AI turn. `undoMove()` pops state snapshots (in AI mode it rewinds to the previous human turn), calls `engine.loadState(previous)` and `scene.syncBoard(previous)` — which also snaps the camera to the active side.
-
-### 8.3 Full-bleed UI & animated resizable popup
-
-`App.vue` renders `<GameBoardCanvas />` at `100vw × 100dvh`, a floating `SlidersHorizontal` Lucide button, and `<GamePanel />`. `GamePanel.vue` hosts four tabs (`Controls`, `Move history`, `Settings`, `Docs`), an `Maximize2`/`Minimize2` toggle, and a deliberately **contrasting light parchment/gold footer** (serif typography vs. the dark glass UI) crediting the game, technologies, and author.
-
-Automatic + manual resizing is animated with CSS transitions:
-
-```scss
-.game-panel {
-  width: 540px; height: 600px;
-  transition: width 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-              height 0.36s cubic-bezier(0.22, 1, 0.36, 1);
-  &.tab-docs  { width: 860px;  height: 760px; } // content-heavy Docs tab
-  &.expanded  { width: 1040px; height: 880px; } // manual enlarge
-  @media (prefers-reduced-motion: reduce) { transition: none; }
-}
-```
-
-### 8.4 Custom SCSS system
-
-`src/styles/_variables.scss` defines palette, radii, shadows, and font stacks; `_mixins.scss` provides `@mixin panel`, `label`, `input`, `button`, `button-primary`. Component `<style scoped lang="scss">` files `@use` these partials — no Tailwind/Bootstrap/Vuetify anywhere.
+Vue retains the install and update prompts, service-worker lifecycle, RxDB persistence, and Pinia store. Game controls, settings, move history, and docs live in the Lit element so the PWA is also a working example of embedding the reusable component. Global SCSS remains in `src/styles/`; Lit's component styling is isolated in its Shadow DOM. No Tailwind/Bootstrap/Vuetify is used.
 
 ---
 
@@ -663,7 +617,7 @@ const updateSW = registerSW({
 await store.initialize();
 ```
 
-`src/db/persistence.ts` uses **RxDB** with the Dexie (IndexedDB) storage and AJV validation, storing the current `GameState` and `CheckersUserSettings` in separate collections. The store persists settings changes and every completed move/undo, restores an in-progress game (rebuilding undo snapshots from the move list), and clears the saved game on a new game, win, loss, or draw. The store tracks `isOnline` via `window` `online`/`offline` events; the UI shows an "Offline" chip and an offline card with a one-click switch to Human vs. Human, while `AIService` short-circuits with a clear error instead of retrying. `pages.yml` builds with `--base=/<repo>/vue/`, which Vite propagates to the manifest and service worker registration.
+`src/db/persistence.ts` uses **RxDB** with the Dexie (IndexedDB) storage and AJV validation, storing the current `GameState` and `CheckersUserSettings` in separate collections. Pinia persists settings changes and state events from Lit, restores an in-progress game, and clears the saved game on a new game or when the game ends. The Lit element tracks connectivity for its in-game UI; `AIService` reports AI/network errors. `pages.yml` builds with `--base=/<repo>/vue/`, which Vite propagates to the manifest and service worker registration.
 
 ---
 
@@ -672,8 +626,9 @@ await store.initialize();
 - `npm run lint` → ESLint flat config (`@eslint/js`, `typescript-eslint`, `eslint-plugin-vue` with `tseslint.parser` for `<script setup lang="ts">`).
 - `npm run typecheck` → `tsc --noEmit` for core/Lit, `vue-tsc --noEmit` for Vue.
 - `npm run build` → Lit demo + `dist-lib/checkers-3d.js` + Vue PWA with Workbox precache manifest.
-- `.github/workflows/ci.yml` runs all three on Node 22 and 24; `pages.yml` deploys both demos to GitHub Pages.
-- Engine rules (opening moves, multi-jump DFS, crown-ends-chain, king movement, win detection) and AI retry/fallback logic were additionally exercised with Node scripts and both built UIs were smoke-tested in headless Chrome (tabs, Docs content, animated panel resizing, zero console errors).
+- `pnpm --filter @checkers/lit-component test:e2e` → headless Chromium smoke tests using SwiftShader for WebGL.
+- `.github/workflows/ci.yml` runs lint, typecheck, and build on Node 22 and 24, plus the browser suite on Node 24; `pages.yml` deploys both demos to GitHub Pages.
+- The Lit browser suite verifies renderer initialization, the default rules UI, and settings events. The Vue host was smoke-tested in headless Chrome for component readiness, default settings, splash dismissal, and page errors.
 
 ---
 
@@ -681,7 +636,7 @@ await store.initialize();
 
 | Decision | Rationale | How to change |
 | --- | --- | --- |
-| Non-flying kings, crowning ends a chain | Standard American checkers; simpler legal move enumeration | Edit `collectJumpChains` in `CheckersEngine.ts` for international/flying rules |
+| Non-flying kings, crowning ends a chain | Standard American checkers defaults; other variants are selectable per match | Choose a preset or adjust the rules in the Settings tab; `Rules.ts` defines defaults and variants |
 | Complete chain per `Move` | Single source of truth for validation, AI index, and animation | Requires step-by-step turn state if partial chains are desired |
 | AI always plays Ivory (white) | Human opens as Obsidian, matching "black moves first" | Swap the `turn !== 'white'` check in both UIs |
 | Keys in memory by default | Avoid accidental persistence of secrets | Vue app: user opts in via the remember checkbox (RxDB); Lit component: host decides via `settings-change` |

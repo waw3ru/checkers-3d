@@ -13,7 +13,8 @@
  *   theme         "wood" | "marble"         (default "wood")
  *   palette       "obsidian-crimson" | "obsidian-ivory"
  *   game-state    GameState or JSON string  (host-provided state to resume)
- *   user-settings CheckersUserSettings      (host-provided settings)
+ *   user-settings CheckersUserSettings      (host-provided settings incl. rules)
+ *   rule-settings RuleSettings              (host-provided rule overrides)
  *
  * The component never persists anything itself. Hosts can pass state/settings
  * in via properties/attributes and store them using the CustomEvents below.
@@ -34,12 +35,19 @@ import type {
     GameState,
     Move,
     PiecePalette,
+    RuleSettings,
     Square,
 } from '@checkers/core';
 import {
   AIService,
   AI_MODEL_PRESETS,
   AI_PROVIDER_LABELS,
+  DEFAULT_RULES,
+  RULE_OPTIONS,
+  RULE_PRESETS,
+  describeRules,
+  matchRulePreset,
+  normalizeRules,
   CheckersEngine,
   LIT_ATTRIBUTES,
   LIT_EVENTS,
@@ -127,6 +135,7 @@ export class Checkers3D extends LitElement {
   @property({ type: String, attribute: 'palette' }) palette: PiecePalette = 'obsidian-crimson';
   @property({ type: Object, attribute: 'game-state' }) gameState: GameState | string | null = null;
   @property({ type: Object, attribute: 'user-settings' }) userSettings: CheckersUserSettings | null = null;
+  @property({ type: Object, attribute: 'rule-settings' }) ruleSettings: RuleSettings = { ...DEFAULT_RULES };
 
   @state() private currentState: GameState = createInitialState();
   @state() private selected: Square | null = null;
@@ -137,13 +146,14 @@ export class Checkers3D extends LitElement {
   @state() private expanded = false;
   @state() private copiedKey: string | null = null;
   @state() private showKey = false;
+  @state() private rememberKey = false;
   @state() private isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
   @state() private lastReasoning = '';
   @state() private toast: { text: string; kind: 'error' | 'info' } | null = null;
 
   @query('.canvas-host') private canvasHost!: HTMLElement;
 
-  private readonly engine = new CheckersEngine();
+  private readonly engine = new CheckersEngine(createInitialState(), this.ruleSettings);
   private scene: ThreeSceneManager | null = null;
   private toastTimer: number | undefined;
   private aiScheduledForPly = -1;
@@ -171,6 +181,14 @@ export class Checkers3D extends LitElement {
   protected override firstUpdated(): void {
     this.initScene();
     this.maybeRunAI();
+    requestAnimationFrame(() => {
+      this.dispatchEvent(
+        new CustomEvent('component-ready', {
+          bubbles: true,
+          composed: true,
+        }),
+      );
+    });
   }
 
   protected override updated(changed: PropertyValues<this>): void {
@@ -179,6 +197,7 @@ export class Checkers3D extends LitElement {
     if (changed.has('palette')) this.scene?.setPalette(this.palette);
     if (changed.has('gameState')) this.applyGameStateInput(this.gameState);
     if (changed.has('userSettings')) this.applyUserSettingsInput(this.userSettings);
+    if (changed.has('ruleSettings')) this.applyRuleSettingsInput();
     if (changed.has('mode')) this.scene?.setAutoRotateOnTurn(this.mode !== 'ai');
     if (changed.has('mode') || changed.has('aiProvider')) this.maybeRunAI();
     if (this.hasRendered && this.settingsChangedInternally(changed)) this.emitSettingsChange();
@@ -202,15 +221,22 @@ export class Checkers3D extends LitElement {
 
   private initScene(): void {
     if (this.scene || !this.canvasHost) return;
-    this.scene = new ThreeSceneManager({
-      container: this.canvasHost,
-      theme: this.theme,
-      palette: this.palette,
-      autoRotateOnTurn: this.mode !== 'ai',
-      onSquareClick: (square) => void this.handleSquareClick(square),
-    });
-    this.scene.syncBoard(this.engine.state);
-    this.refreshHighlights();
+    try {
+      this.scene = new ThreeSceneManager({
+        container: this.canvasHost,
+        theme: this.theme,
+        palette: this.palette,
+        autoRotateOnTurn: this.mode !== 'ai',
+        onSquareClick: (square) => void this.handleSquareClick(square),
+      });
+      this.scene.syncBoard(this.engine.state);
+      this.refreshHighlights();
+    } catch (error) {
+      this.showToast(
+        error instanceof Error ? `3D board unavailable: ${error.message}` : '3D board could not be initialized.',
+        'error',
+      );
+    }
   }
 
   private exportUserSettings(): CheckersUserSettings {
@@ -221,13 +247,34 @@ export class Checkers3D extends LitElement {
       apiKey: this.apiKey,
       theme: this.theme,
       palette: this.palette,
+      rememberKey: this.rememberKey,
+      rules: { ...this.ruleSettings },
     };
   }
 
   private settingsChangedInternally(changed: PropertyValues<this>): boolean {
-    const keys = ['mode', 'aiProvider', 'model', 'apiKey', 'theme', 'palette'] as const;
+    const keys = [
+      'mode',
+      'aiProvider',
+      'model',
+      'apiKey',
+      'theme',
+      'palette',
+      'ruleSettings',
+    ] as const;
     if (!keys.some((key) => changed.has(key))) return false;
     return JSON.stringify(this.exportUserSettings()) !== this.lastAppliedSettings;
+  }
+
+  private applyRuleSettingsInput(): void {
+    const normalized = normalizeRules(this.ruleSettings);
+    if (JSON.stringify(normalized) !== JSON.stringify(this.ruleSettings)) {
+      this.ruleSettings = normalized;
+      return;
+    }
+    this.engine.setRules(this.ruleSettings);
+    this.scene?.syncBoard(this.currentState);
+    this.refreshHighlights();
   }
 
   private applyGameStateInput(value: GameState | string | null): void {
@@ -252,7 +299,7 @@ export class Checkers3D extends LitElement {
     const serialized = JSON.stringify(parsed);
     if (serialized === this.lastAppliedState || serialized === JSON.stringify(this.currentState)) return;
     this.lastAppliedState = serialized;
-    this.engine.loadState(parsed);
+    this.engine.loadState(parsed, this.ruleSettings);
     this.currentState = this.engine.state;
     this.selected = null;
     this.aiScheduledForPly = -1;
@@ -273,10 +320,12 @@ export class Checkers3D extends LitElement {
     }
     if (typeof settings.model === 'string' && settings.model.trim()) this.model = settings.model;
     if (typeof settings.apiKey === 'string') this.apiKey = settings.apiKey;
+    if (typeof settings.rememberKey === 'boolean') this.rememberKey = settings.rememberKey;
     if (settings.theme === 'wood' || settings.theme === 'marble') this.theme = settings.theme;
     if (settings.palette === 'obsidian-crimson' || settings.palette === 'obsidian-ivory') {
       this.palette = settings.palette;
     }
+    if (settings.rules) this.ruleSettings = normalizeRules(settings.rules);
     this.lastAppliedSettings = JSON.stringify(this.exportUserSettings());
   }
 
@@ -383,11 +432,16 @@ export class Checkers3D extends LitElement {
     this.aiThinking = true;
     const provider = this.aiProvider;
     const model = this.model.trim() || defaultModelFor(provider);
-    const result = await new AIService().chooseMove(this.engine.state, legal, {
-      provider,
-      model,
-      apiKey: this.apiKey,
-    });
+    const result = await new AIService().chooseMove(
+      this.engine.state,
+      legal,
+      {
+        provider,
+        model,
+        apiKey: this.apiKey,
+      },
+      this.ruleSettings,
+    );
     this.aiThinking = false;
     this.lastReasoning = `${result.reasoning} (${moveToNotation(result.move)})`;
 
@@ -450,6 +504,20 @@ export class Checkers3D extends LitElement {
     this.emitStateChange();
   }
 
+  private applyRulePreset(id: string): void {
+    const preset = RULE_PRESETS.find((item) => item.id === id);
+    if (preset) this.ruleSettings = { ...preset.rules };
+  }
+
+  private toggleRule(key: (typeof RULE_OPTIONS)[number]['key'], checked: boolean): void {
+    this.ruleSettings = { ...this.ruleSettings, [key]: checked };
+  }
+
+  private onDrawLimitChange(event: Event): void {
+    const value = Number((event.target as HTMLSelectElement).value);
+    this.ruleSettings = { ...this.ruleSettings, drawAfterQuietMoves: value };
+  }
+
   private openPanel(tab: PanelTab): void {
     this.activeTab = tab;
     // Content-heavy Docs tab opens enlarged automatically.
@@ -490,6 +558,11 @@ export class Checkers3D extends LitElement {
 
   private readonly onApiKeyChange = (event: Event): void => {
     this.apiKey = (event.target as HTMLInputElement).value;
+  };
+
+  private readonly onRememberKeyChange = (event: Event): void => {
+    this.rememberKey = (event.target as HTMLInputElement).checked;
+    this.emitSettingsChange();
   };
 
   private readonly onThemeChange = (event: Event): void => {
@@ -569,6 +642,10 @@ export class Checkers3D extends LitElement {
             </div>
           `
         : ''}
+
+      <button type="button" class="rules-badge" @click=${() => this.openPanel('settings')}>
+        ${lucide('crown', 14)} ${describeRules(this.ruleSettings)}
+      </button>
     `;
   }
 
@@ -601,7 +678,77 @@ export class Checkers3D extends LitElement {
   }
 
   private renderSettingsTab(): TemplateResult {
+    const activePreset = matchRulePreset(this.ruleSettings);
     return html`
+      <section class="rules-section" aria-label="Game rules">
+        <div class="rules-head">
+          <div>
+            <h3>${lucide('crown', 16)} Rules of the match</h3>
+            <p>Classic American is the default. Choose a style or customise any rule below.</p>
+          </div>
+          ${activePreset !== 'classic'
+            ? html`<button type="button" class="reset-rules" @click=${() => this.applyRulePreset('classic')}>
+                ${lucide('undo', 13)} Classic default
+              </button>`
+            : ''}
+        </div>
+
+        <div class="preset-grid" role="group" aria-label="Rule presets">
+          ${RULE_PRESETS.map(
+            (preset) => html`
+              <button
+                type="button"
+                class="preset ${activePreset === preset.id ? 'active' : ''}"
+                aria-pressed=${activePreset === preset.id}
+                @click=${() => this.applyRulePreset(preset.id)}
+              >
+                <strong>
+                  ${activePreset === preset.id ? lucide('check', 13) : ''}
+                  ${preset.label}
+                </strong>
+                <span>${preset.description}</span>
+              </button>
+            `,
+          )}
+        </div>
+
+        <div class="rules-list">
+          ${RULE_OPTIONS.map(
+            (option) => html`
+              <label class="rule-row">
+                <input
+                  type="checkbox"
+                  .checked=${this.ruleSettings[option.key]}
+                  @change=${(event: Event) =>
+                    this.toggleRule(option.key, (event.target as HTMLInputElement).checked)}
+                />
+                <span class="switch" aria-hidden="true"></span>
+                <span class="rule-copy">
+                  <strong>${option.title}</strong>
+                  <small>${option.description}</small>
+                </span>
+              </label>
+            `,
+          )}
+          <label class="rule-row select-row">
+            <span class="rule-copy">
+              <strong>Quiet-move draw limit</strong>
+              <small>Moves by each side with no capture or man move before a draw is declared.</small>
+            </span>
+            <select .value=${String(this.ruleSettings.drawAfterQuietMoves)} @change=${this.onDrawLimitChange}>
+              <option value="80">40 moves (default)</option>
+              <option value="60">30 moves</option>
+              <option value="40">20 moves</option>
+              <option value="0">No limit</option>
+            </select>
+          </label>
+        </div>
+
+        <p class="rules-summary">
+          ${lucide('sparkles', 14)} Active rules: <strong>${describeRules(this.ruleSettings)}</strong>
+        </p>
+      </section>
+
       <label class="field">
         <span class="label" style="margin-bottom: 10px">${lucide('users', 14)} Game mode</span>
         <select .value=${this.mode} @change=${this.onModeChange}>
@@ -651,6 +798,14 @@ export class Checkers3D extends LitElement {
             ${lucide('trash', 15)}
           </button>
         </div>
+      </label>
+
+      <label class="checkbox">
+        <input type="checkbox" .checked=${this.rememberKey} @change=${this.onRememberKeyChange} />
+        <span>
+          Remember settings and API key on this device
+          <small>When off, the key is kept in memory only and cleared when you close or reload the app.</small>
+        </span>
       </label>
 
       <p class="security-note">

@@ -155,7 +155,13 @@ export const LIT_ATTRIBUTES: readonly DocRow[] = [
     name: 'user-settings',
     type: 'CheckersUserSettings | null',
     defaultValue: 'null',
-    description: 'Host-supplied settings (mode, provider, model, apiKey, theme, palette).',
+    description: 'Host-supplied settings (mode, provider, model, apiKey, rememberKey, theme, palette, rules).',
+  },
+  {
+    name: 'rule-settings',
+    type: 'RuleSettings',
+    defaultValue: 'Classic American rules',
+    description: 'Optional rule overrides (flying kings, mandatory capture, draw limit, etc.).',
   },
 ];
 
@@ -166,6 +172,11 @@ export interface DocEvent {
 }
 
 export const LIT_EVENTS: readonly DocEvent[] = [
+  {
+    name: 'component-ready',
+    detail: '{}',
+    description: 'Fired after the component initializes its UI and attempts to initialize the 3D board.',
+  },
   {
     name: 'move-made',
     detail: '{ move, state }',
@@ -179,7 +190,7 @@ export const LIT_EVENTS: readonly DocEvent[] = [
   {
     name: 'settings-change',
     detail: '{ settings }',
-    description: 'Fired when the user changes mode, provider, model, API key, theme or palette.',
+    description: 'Fired when the user changes mode, provider, model, API key, theme, palette or rules.',
   },
   {
     name: 'game-reset',

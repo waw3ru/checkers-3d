@@ -46,6 +46,14 @@ jobs:
       - name: Build both implementations
         run: npm run build
 
+      - name: Install Playwright Chromium
+        if: matrix.node == 24
+        run: pnpm --filter @checkers/lit-component exec playwright install --with-deps chromium
+
+      - name: Test Lit component in headless Chromium
+        if: matrix.node == 24
+        run: pnpm --filter @checkers/lit-component test:e2e
+
       - name: Upload build artifacts
         if: matrix.node == 24
         uses: actions/upload-artifact@v4

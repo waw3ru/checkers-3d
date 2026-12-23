@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Full 3D Checkers application built with Vue 3, Pinia, and Three.js",
+  "description": "3D Checkers PWA hosting the Lit game component with Vue 3 and Pinia",
   "scripts": {
     "dev": "vite --port 5173",
     "build": "vue-tsc --noEmit -p tsconfig.json && vite build",
@@ -12,11 +12,11 @@
   },
   "dependencies": {
     "@checkers/core": "workspace:*",
+    "@checkers/lit-component": "workspace:*",
     "@lucide/vue": "^1.95.0",
     "pinia": "^4.1.1",
     "rxdb": "^17.7.2",
     "rxjs": "^7.8.2",
-    "three": "^0.188.0",
     "vue": "^3.5.48"
   },
   "devDependencies": {

@@ -22,6 +22,8 @@
 
 import type { GameState, Move } from './CheckersEngine.js';
 import { boardToNotation, moveToNotation, squareToNotation } from './CheckersEngine.js';
+import type { RuleSettings } from './Rules.js';
+import { DEFAULT_RULES, describeRules } from './Rules.js';
 
 export type AIProvider = 'gemini' | 'openai' | 'claude';
 
@@ -82,7 +84,11 @@ Choose the strongest move by its index. Respond with STRICT JSON only, no markdo
  * Because every enumerated move is guaranteed legal by CheckersEngine, the
  * model only needs to return an index — it never has to invent coordinates.
  */
-export function buildAIPrompt(state: GameState, legalMoves: Move[]): string {
+export function buildAIPrompt(
+  state: GameState,
+  legalMoves: Move[],
+  rules: RuleSettings = DEFAULT_RULES,
+): string {
   const lines = legalMoves.map(
     (move, index) =>
       `${index}: ${moveToNotation(move)} | from=${squareToNotation(move.from)} to=${squareToNotation(move.to)}` +
@@ -93,6 +99,7 @@ export function buildAIPrompt(state: GameState, legalMoves: Move[]): string {
     `Board (top row = rank 8, left column = file a):`,
     boardToNotation(state),
     `Side to move: ${state.turn}`,
+    `Active rules: ${describeRules(rules)}; flying kings=${rules.flyingKings}; mandatory capture=${rules.mandatoryCapture}; backward captures for men=${rules.menCaptureBackwards}.`,
     `Legal moves (count=${legalMoves.length}):`,
     ...lines,
     `Select the best moveIndex (0..${legalMoves.length - 1}) as strict JSON.`,
@@ -295,6 +302,7 @@ export class AIService {
     state: GameState,
     legalMoves: Move[],
     settings: AISettings,
+    rules: RuleSettings = DEFAULT_RULES,
   ): Promise<AIResult> {
     if (legalMoves.length === 0) {
       throw new Error('No legal moves available.');
@@ -318,7 +326,7 @@ export class AIService {
       return fallback('No model selected. Choose a model in Settings.', 0);
     }
 
-    const prompt = buildAIPrompt(state, legalMoves);
+    const prompt = buildAIPrompt(state, legalMoves, rules);
     let lastError = 'Unknown AI error.';
     let attempts = 0;
     let previousResponse: string | undefined;

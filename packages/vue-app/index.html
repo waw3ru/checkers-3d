@@ -4,15 +4,83 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0b0f16" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
-      content="3D Checkers (Draughts) built with Three.js, Vue 3 and Pinia. Play Human vs. Human offline or against Gemini, OpenAI or Claude."
+      content="3D Checkers (Draughts) built with Lit, Three.js, Vue 3 and Pinia. Play Human vs. Human offline or against Gemini, OpenAI or Claude."
     />
-    <link rel="icon" href="/favicon.png" type="image/png" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="icon" href="%BASE_URL%favicon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icon-192.png" />
     <title>3D Checkers — Vue 3 + Pinia + Three.js</title>
+    <style>
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #0b0f16;
+      }
+
+      #startup-screen {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 1.2rem;
+        color: #f0eadc;
+        background:
+          radial-gradient(ellipse at 50% 40%, rgba(227, 184, 92, 0.12), transparent 42%),
+          #0b0f16;
+        font: 600 0.9rem/1.4 system-ui, sans-serif;
+        letter-spacing: 0.04em;
+        transition: opacity 240ms ease;
+      }
+
+      #startup-screen.is-hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      #startup-screen img {
+        width: 84px;
+        height: 84px;
+        filter: drop-shadow(0 10px 24px rgba(227, 184, 92, 0.2));
+      }
+
+      #startup-screen .loading-mark {
+        width: 26px;
+        height: 26px;
+        border: 2px solid rgba(227, 184, 92, 0.25);
+        border-top-color: #e3b85c;
+        border-radius: 50%;
+        animation: startup-spin 800ms linear infinite;
+      }
+
+      @keyframes startup-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #startup-screen,
+        #startup-screen .loading-mark {
+          transition: none;
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="startup-screen" role="status" aria-live="polite" aria-label="Loading 3D Checkers">
+      <img src="%BASE_URL%icon.svg" alt="" width="84" height="84" />
+      <span>Preparing your board</span>
+      <span class="loading-mark" aria-hidden="true"></span>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

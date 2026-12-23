@@ -26,6 +26,9 @@
  * of legal moves produced here, so an illegal move is impossible to execute.
  */
 
+import { DEFAULT_RULES } from './Rules.js';
+import type { RuleSettings } from './Rules.js';
+
 export const BOARD_SIZE = 8;
 
 /** Which side owns a piece; also used for the player to move. */
@@ -244,13 +247,53 @@ function collectJumpChains(
   path: Square[],
   capturedIds: string[],
   out: Move[],
+  rules: RuleSettings,
+  promoted: boolean,
 ): void {
-  const dirs = piece.type === 'king' ? [-1, 1] : [forwardDir(piece.player)];
+  const dirs =
+    piece.type === 'king' || rules.menCaptureBackwards
+      ? [-1, 1]
+      : [forwardDir(piece.player)];
   const current = path[path.length - 1];
   let extended = false;
 
+  if (!rules.multiJumpRequired && path.length > 1) {
+    out.push(buildMove(piece.player, path, capturedIds, promoted));
+  }
+
   for (const dr of dirs) {
     for (const dc of [-1, 1]) {
+      if (piece.type === 'king' && rules.flyingKings) {
+        let distance = 1;
+        while (true) {
+          const midRow = current.row + dr * distance;
+          const midCol = current.col + dc * distance;
+          if (!inBounds(midRow, midCol)) break;
+          const victim = board[midRow][midCol];
+          if (victim) {
+            if (victim.player !== piece.player && !capturedIds.includes(victim.id)) {
+              const nextCapturedIds = [...capturedIds, victim.id];
+              let landDistance = distance + 1;
+              while (true) {
+                const landRow = current.row + dr * landDistance;
+                const landCol = current.col + dc * landDistance;
+                if (!inBounds(landRow, landCol)) break;
+                const occupant = board[landRow][landCol];
+                if (occupant && !capturedIds.includes(occupant.id)) break;
+                extended = true;
+                const nextPath = [...path, { row: landRow, col: landCol }];
+                const nextPiece: Piece = { ...piece, row: landRow, col: landCol };
+                collectJumpChains(board, nextPiece, nextPath, nextCapturedIds, out, rules, promoted);
+                landDistance++;
+              }
+            }
+            break;
+          }
+          distance++;
+        }
+        continue;
+      }
+
       const midRow = current.row + dr;
       const midCol = current.col + dc;
       const landRow = current.row + 2 * dr;
@@ -265,26 +308,38 @@ function collectJumpChains(
 
       extended = true;
       const reachedBackRank = landRow === promotionRow(piece.player);
+      const crownsNow = piece.type === 'man' && reachedBackRank;
       const nextPath: Square[] = [...path, { row: landRow, col: landCol }];
       const nextCapturedIds = [...capturedIds, victim.id];
 
-      if (piece.type === 'man' && reachedBackRank) {
-        // Crowning during a multi-jump ends the turn in American checkers.
+      if (crownsNow && rules.crowningEndsCapture) {
         out.push(buildMove(piece.player, nextPath, nextCapturedIds, true));
       } else {
-        const nextPiece: Piece = { ...piece, row: landRow, col: landCol };
-        collectJumpChains(board, nextPiece, nextPath, nextCapturedIds, out);
+        const nextPiece: Piece = {
+          ...piece,
+          row: landRow,
+          col: landCol,
+          type: crownsNow ? 'king' : piece.type,
+        };
+        collectJumpChains(
+          board,
+          nextPiece,
+          nextPath,
+          nextCapturedIds,
+          out,
+          rules,
+          promoted || crownsNow,
+        );
       }
     }
   }
 
-  // Only maximal chains are legal because continuation is mandatory.
-  if (!extended && path.length > 1) {
-    out.push(buildMove(piece.player, path, capturedIds, false));
+  if (rules.multiJumpRequired && !extended && path.length > 1) {
+    out.push(buildMove(piece.player, path, capturedIds, promoted));
   }
 }
 
-function collectQuietMoves(board: Board, player: Player): Move[] {
+function collectQuietMoves(board: Board, player: Player, rules: RuleSettings): Move[] {
   const moves: Move[] = [];
 
   for (let row = 0; row < BOARD_SIZE; row++) {
@@ -295,17 +350,22 @@ function collectQuietMoves(board: Board, player: Player): Move[] {
       const dirs = piece.type === 'king' ? [-1, 1] : [forwardDir(player)];
       for (const dr of dirs) {
         for (const dc of [-1, 1]) {
-          const toRow = row + dr;
-          const toCol = col + dc;
-          if (!inBounds(toRow, toCol) || board[toRow][toCol] !== null) continue;
-          moves.push(
-            buildMove(
-              player,
-              [{ row, col }, { row: toRow, col: toCol }],
-              [],
-              piece.type === 'man' && toRow === promotionRow(player),
-            ),
-          );
+          let distance = 1;
+          while (true) {
+            const toRow = row + dr * distance;
+            const toCol = col + dc * distance;
+            if (!inBounds(toRow, toCol) || board[toRow][toCol] !== null) break;
+            moves.push(
+              buildMove(
+                player,
+                [{ row, col }, { row: toRow, col: toCol }],
+                [],
+                piece.type === 'man' && toRow === promotionRow(player),
+              ),
+            );
+            if (piece.type !== 'king' || !rules.flyingKings) break;
+            distance++;
+          }
         }
       }
     }
@@ -315,23 +375,37 @@ function collectQuietMoves(board: Board, player: Player): Move[] {
 }
 
 /** Generate all legal turns for `player` on an arbitrary board. */
-export function getLegalMovesForBoard(board: Board, player: Player): Move[] {
+export function getLegalMovesForBoard(
+  board: Board,
+  player: Player,
+  rules: RuleSettings = DEFAULT_RULES,
+): Move[] {
   const captures: Move[] = [];
 
   for (let row = 0; row < BOARD_SIZE; row++) {
     for (let col = 0; col < BOARD_SIZE; col++) {
       const piece = board[row][col];
       if (!piece || piece.player !== player) continue;
-      collectJumpChains(board, piece, [{ row, col }], [], captures);
+      collectJumpChains(board, piece, [{ row, col }], [], captures, rules, false);
     }
   }
 
-  // Mandatory capture: when at least one capture exists, quiet moves are illegal.
-  return captures.length > 0 ? captures : collectQuietMoves(board, player);
+  let selectedCaptures = captures;
+  if (rules.maximumCapture && captures.length > 0) {
+    const max = Math.max(...captures.map((move) => move.capturedIds.length));
+    selectedCaptures = captures.filter((move) => move.capturedIds.length === max);
+  }
+
+  if (selectedCaptures.length > 0 && rules.mandatoryCapture) return selectedCaptures;
+  return [...selectedCaptures, ...collectQuietMoves(board, player, rules)];
 }
 
-export function getLegalMoves(state: GameState, player: Player = state.turn): Move[] {
-  return getLegalMovesForBoard(state.board, player);
+export function getLegalMoves(
+  state: GameState,
+  player: Player = state.turn,
+  rules: RuleSettings = DEFAULT_RULES,
+): Move[] {
+  return getLegalMovesForBoard(state.board, player, rules);
 }
 
 // ---------------------------------------------------------------------------
@@ -352,11 +426,15 @@ function countPieces(board: Board, player: Player): number {
  * Immutably apply a legal move. Throws if the move is not in the current legal
  * move list — this is also used by AIService to reject hallucinated AI moves.
  */
-export function applyMove(state: GameState, move: Move): GameState {
+export function applyMove(
+  state: GameState,
+  move: Move,
+  rules: RuleSettings = DEFAULT_RULES,
+): GameState {
   if (state.status !== 'playing') {
     throw new Error('Cannot apply a move: the game is already over.');
   }
-  const legal = getLegalMoves(state).some((candidate) => candidate.id === move.id);
+  const legal = getLegalMoves(state, state.turn, rules).some((candidate) => candidate.id === move.id);
   if (!legal) {
     throw new Error(`Illegal move: ${move.id}`);
   }
@@ -389,10 +467,13 @@ export function applyMove(state: GameState, move: Move): GameState {
   let status: GameStatus = 'playing';
   let winner: Player | null = null;
 
-  if (countPieces(board, nextPlayer) === 0 || getLegalMovesForBoard(board, nextPlayer).length === 0) {
+  if (
+    countPieces(board, nextPlayer) === 0 ||
+    getLegalMovesForBoard(board, nextPlayer, rules).length === 0
+  ) {
     winner = move.player;
     status = winner === 'black' ? 'black-wins' : 'white-wins';
-  } else if (quietPlyCount >= 80) {
+  } else if (rules.drawAfterQuietMoves > 0 && quietPlyCount >= rules.drawAfterQuietMoves) {
     status = 'draw';
   }
 
@@ -419,22 +500,33 @@ export function applyMove(state: GameState, move: Move): GameState {
 export class CheckersEngine {
   private current: GameState;
   private snapshots: GameState[] = [];
+  private ruleSettings: RuleSettings;
 
-  constructor(initialState: GameState = createInitialState()) {
+  constructor(initialState: GameState = createInitialState(), rules?: Partial<RuleSettings>) {
     this.current = cloneState(initialState);
+    this.ruleSettings = { ...DEFAULT_RULES, ...(rules ?? {}) };
   }
 
   get state(): GameState {
     return this.current;
   }
 
+  get rules(): RuleSettings {
+    return { ...this.ruleSettings };
+  }
+
+  setRules(rules: Partial<RuleSettings>): RuleSettings {
+    this.ruleSettings = { ...DEFAULT_RULES, ...rules };
+    return this.rules;
+  }
+
   getLegalMoves(player: Player = this.current.turn): Move[] {
-    return getLegalMoves(this.current, player);
+    return getLegalMoves(this.current, player, this.ruleSettings);
   }
 
   makeMove(move: Move): GameState {
     this.snapshots.push(cloneState(this.current));
-    this.current = applyMove(this.current, move);
+    this.current = applyMove(this.current, move, this.ruleSettings);
     return this.current;
   }
 
@@ -450,8 +542,9 @@ export class CheckersEngine {
     return this.current;
   }
 
-  loadState(state: GameState): void {
+  loadState(state: GameState, rules?: Partial<RuleSettings>): void {
     this.snapshots = [];
     this.current = cloneState(state);
+    if (rules) this.setRules(rules);
   }
 }

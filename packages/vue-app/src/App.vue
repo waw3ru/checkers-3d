@@ -1,51 +1,74 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { RefreshCw, SlidersHorizontal, WifiOff } from '@lucide/vue';
+import { onMounted, ref, watch } from 'vue';
+import { RefreshCw, X } from '@lucide/vue';
+import type { CheckersUserSettings, GameState } from '@checkers/core';
 import { useGameStore } from './stores/game';
-import GameBoardCanvas from './components/GameBoardCanvas.vue';
-import GamePanel from './components/GamePanel.vue';
 import InstallPrompt from './components/InstallPrompt.vue';
 import UpdatePrompt from './components/UpdatePrompt.vue';
 
-const panelOpen = ref(false);
-const settingsTab = ref<'controls' | 'history' | 'settings' | 'docs'>('controls');
-const store = useGameStore();
+type CheckersElement = HTMLElement & {
+  userSettings: CheckersUserSettings | null;
+  gameState: GameState | null;
+};
 
-function openPanel(tab: 'controls' | 'history' | 'settings' | 'docs' = 'controls'): void {
-  settingsTab.value = tab;
-  panelOpen.value = true;
+const store = useGameStore();
+const gameElement = ref<CheckersElement | null>(null);
+
+function syncElementProperties(): void {
+  if (!gameElement.value) return;
+  gameElement.value.userSettings = store.userSettings;
+  gameElement.value.gameState = store.gameState;
+}
+
+watch(() => store.userSettings, syncElementProperties);
+watch(() => store.gameState, syncElementProperties);
+
+onMounted(syncElementProperties);
+
+function onComponentReady(): void {
+  const splash = document.getElementById('startup-screen');
+  if (!splash) return;
+  splash.classList.add('is-hidden');
+  splash.setAttribute('aria-hidden', 'true');
+  window.setTimeout(() => splash.remove(), 300);
+}
+
+function onStateChange(event: Event): void {
+  store.handleStateChange(event);
+}
+
+function onSettingsChange(event: Event): void {
+  store.handleSettingsChange(event);
 }
 </script>
 
 <template>
   <main class="viewport">
-    <GameBoardCanvas />
+    <checkers-3d
+      ref="gameElement"
+      class="lit-game"
+      @component-ready="onComponentReady"
+      @state-change="onStateChange"
+      @settings-change="onSettingsChange"
+    ></checkers-3d>
 
     <div class="floating-status">
-      <span v-if="!store.isOnline" class="status-chip offline">
-        <WifiOff :size="14" /> Offline
-      </span>
-      <button v-if="store.swUpdateAvailable" type="button" class="status-chip update" @click="store.showSWUpdatePopup">
+      <button
+        v-if="store.swUpdateAvailable"
+        type="button"
+        class="status-chip update"
+        @click="store.showSWUpdatePopup"
+      >
         <RefreshCw :size="14" /> Update available
       </button>
     </div>
 
-    <button
-      type="button"
-      class="fab"
-      aria-label="Open game panel"
-      title="Game controls, history & settings"
-      @click="openPanel('controls')"
-    >
-      <SlidersHorizontal :size="22" />
-      <span>Menu</span>
-    </button>
-
-    <GamePanel
-      :open="panelOpen"
-      :initial-tab="settingsTab"
-      @close="panelOpen = false"
-    />
+    <div v-if="store.toast" class="app-toast" :class="store.toast.kind" role="status">
+      <span>{{ store.toast.message }}</span>
+      <button type="button" aria-label="Dismiss notification" @click="store.dismissToast">
+        <X :size="15" />
+      </button>
+    </div>
 
     <InstallPrompt />
     <UpdatePrompt />
@@ -64,6 +87,12 @@ function openPanel(tab: 'controls' | 'history' | 'settings' | 'docs' = 'controls
   background: v.$color-bg;
 }
 
+.lit-game {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .floating-status {
   position: absolute;
   top: 1rem;
@@ -80,15 +109,9 @@ function openPanel(tab: 'controls' | 'history' | 'settings' | 'docs' = 'controls
     padding: 0.38rem 0.7rem;
     font-size: 0.74rem;
     font-weight: 650;
-    border-radius: 999px;
     @include m.panel;
     border-radius: 999px;
     pointer-events: auto;
-
-    &.offline {
-      color: v.$color-info;
-      border-color: rgba(142, 197, 255, 0.4);
-    }
 
     &.update {
       color: #17140c;
@@ -99,33 +122,42 @@ function openPanel(tab: 'controls' | 'history' | 'settings' | 'docs' = 'controls
   }
 }
 
-.fab {
+.app-toast {
   position: absolute;
-  right: 1.35rem;
-  bottom: 1.35rem;
-  z-index: 10;
-  display: inline-flex;
+  left: 50%;
+  bottom: 1rem;
+  z-index: 6;
+  display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem 1.05rem;
-  color: #17140c;
-  background: linear-gradient(135deg, #f3cf80, v.$color-accent);
-  border: 1px solid #f7dc9c;
-  border-radius: 999px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 0 0 4px rgba(227, 184, 92, 0.12);
-  font-family: inherit;
-  font-size: 0.84rem;
-  font-weight: 750;
-  cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  gap: 0.75rem;
+  max-width: min(560px, 90%);
+  padding: 0.6rem 0.8rem;
+  transform: translateX(-50%);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  background: rgba(10, 14, 20, 0.95);
+  border: 1px solid v.$color-border;
+  border-radius: v.$radius-sm;
+  box-shadow: v.$shadow-panel;
 
-  &:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.5), 0 0 0 6px rgba(227, 184, 92, 0.18);
+  &.error {
+    color: v.$color-danger;
+    border-color: rgba(255, 138, 122, 0.55);
   }
 
-  &:active {
-    transform: translateY(0);
+  &.info {
+    color: v.$color-success;
+    border-color: rgba(110, 242, 194, 0.45);
+  }
+
+  button {
+    display: grid;
+    place-items: center;
+    padding: 0.15rem;
+    color: inherit;
+    background: none;
+    border: 0;
+    cursor: pointer;
   }
 }
 </style>

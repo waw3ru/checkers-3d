@@ -4,12 +4,21 @@
   "private": true,
   "type": "module",
   "description": "Standalone <checkers-3d> Lit web component",
+  "main": "./src/checkers-3d.ts",
+  "types": "./src/checkers-3d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/checkers-3d.ts",
+      "import": "./src/checkers-3d.ts"
+    }
+  },
   "scripts": {
     "dev": "vite --port 5174",
     "build": "vite build && vite build --config vite.lib.config.ts",
     "build:demo": "vite build",
     "preview": "vite preview --port 4174",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@checkers/core": "workspace:*",
@@ -18,6 +27,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "sass": "^1.109.0",
     "typescript": "~5.9.3",
     "vite": "^8.4.5"
