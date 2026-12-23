@@ -179,6 +179,7 @@ export class Checkers3D extends LitElement {
     if (changed.has('palette')) this.scene?.setPalette(this.palette);
     if (changed.has('gameState')) this.applyGameStateInput(this.gameState);
     if (changed.has('userSettings')) this.applyUserSettingsInput(this.userSettings);
+    if (changed.has('mode')) this.scene?.setAutoRotateOnTurn(this.mode !== 'ai');
     if (changed.has('mode') || changed.has('aiProvider')) this.maybeRunAI();
     if (this.hasRendered && this.settingsChangedInternally(changed)) this.emitSettingsChange();
     this.hasRendered = true;
@@ -205,6 +206,7 @@ export class Checkers3D extends LitElement {
       container: this.canvasHost,
       theme: this.theme,
       palette: this.palette,
+      autoRotateOnTurn: this.mode !== 'ai',
       onSquareClick: (square) => void this.handleSquareClick(square),
     });
     this.scene.syncBoard(this.engine.state);
