@@ -28,38 +28,28 @@
  *   ai-error       detail: { message, usedFallback, attempts }
  */
 
-import type {
-    AIProvider,
-    BoardTheme,
-    CheckersUserSettings,
-    GameState,
-    Move,
-    PiecePalette,
-    RuleSettings,
-    Square,
-} from '@checkers/core';
+import type { AIProvider, BoardTheme, CheckersUserSettings, GameState, Move, PiecePalette, RuleSection, RuleSettings, Square } from "@checkers/core";
 import {
   AIService,
   AI_MODEL_PRESETS,
   AI_PROVIDER_LABELS,
-  DEFAULT_RULES,
-  RULE_OPTIONS,
-  RULE_PRESETS,
-  describeRules,
-  matchRulePreset,
-  normalizeRules,
   CheckersEngine,
+  DEFAULT_RULES,
   LIT_ATTRIBUTES,
   LIT_EVENTS,
   LIT_SNIPPETS,
+  RULE_OPTIONS,
+  RULE_PRESETS,
   RULE_SECTIONS,
   ThreeSceneManager,
   createInitialState,
   defaultModelFor,
+  describeRules,
+  matchRulePreset,
   moveToNotation,
+  normalizeRules,
   squareEquals,
-} from '@checkers/core';
-import type { RuleSection } from '@checkers/core';
+} from "@checkers/core";
 import type { CSSResultGroup, PropertyValues, TemplateResult } from 'lit';
 import { LitElement, html, unsafeCSS } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
@@ -683,14 +673,12 @@ export class Checkers3D extends LitElement {
       <section class="rules-section" aria-label="Game rules">
         <div class="rules-head">
           <div>
-            <h3>${lucide('crown', 16)} Rules of the match</h3>
+            <h3>${lucide("crown", 16)} Rules of the match</h3>
             <p>Classic American is the default. Choose a style or customise any rule below.</p>
           </div>
-          ${activePreset !== 'classic'
-            ? html`<button type="button" class="reset-rules" @click=${() => this.applyRulePreset('classic')}>
-                ${lucide('undo', 13)} Classic default
-              </button>`
-            : ''}
+          ${activePreset !== "classic" ?
+            html`<button type="button" class="reset-rules" @click=${() => this.applyRulePreset("classic")}>${lucide("undo", 13)} Classic default</button>`
+          : ""}
         </div>
 
         <div class="preset-grid" role="group" aria-label="Rule presets">
@@ -698,14 +686,11 @@ export class Checkers3D extends LitElement {
             (preset) => html`
               <button
                 type="button"
-                class="preset ${activePreset === preset.id ? 'active' : ''}"
+                class="preset ${activePreset === preset.id ? "active" : ""}"
                 aria-pressed=${activePreset === preset.id}
                 @click=${() => this.applyRulePreset(preset.id)}
               >
-                <strong>
-                  ${activePreset === preset.id ? lucide('check', 13) : ''}
-                  ${preset.label}
-                </strong>
+                <strong> ${activePreset === preset.id ? lucide("check", 13) : ""} ${preset.label} </strong>
                 <span>${preset.description}</span>
               </button>
             `,
@@ -719,8 +704,7 @@ export class Checkers3D extends LitElement {
                 <input
                   type="checkbox"
                   .checked=${this.ruleSettings[option.key]}
-                  @change=${(event: Event) =>
-                    this.toggleRule(option.key, (event.target as HTMLInputElement).checked)}
+                  @change=${(event: Event) => this.toggleRule(option.key, (event.target as HTMLInputElement).checked)}
                 />
                 <span class="switch" aria-hidden="true"></span>
                 <span class="rule-copy">
@@ -744,13 +728,11 @@ export class Checkers3D extends LitElement {
           </label>
         </div>
 
-        <p class="rules-summary">
-          ${lucide('sparkles', 14)} Active rules: <strong>${describeRules(this.ruleSettings)}</strong>
-        </p>
+        <p class="rules-summary">${lucide("sparkles", 14)} Active rules: <strong>${describeRules(this.ruleSettings)}</strong></p>
       </section>
 
       <label class="field">
-        <span class="label" style="margin-bottom: 10px">${lucide('users', 14)} Game mode</span>
+        <span class="label" style="margin-bottom: 10px">${lucide("users", 14)} Game mode</span>
         <select .value=${this.mode} @change=${this.onModeChange}>
           <option value="human">Human vs. Human (local &amp; offline)</option>
           <option value="ai">Human vs. AI (you play Obsidian / black)</option>
@@ -761,9 +743,7 @@ export class Checkers3D extends LitElement {
         <label class="field">
           <span class="label">AI provider</span>
           <select .value=${this.aiProvider} @change=${this.onProviderChange}>
-            ${Object.entries(AI_PROVIDER_LABELS).map(
-              ([id, label]) => html`<option value=${id}>${label}</option>`,
-            )}
+            ${Object.entries(AI_PROVIDER_LABELS).map(([id, label]) => html`<option value=${id}>${label}</option>`)}
           </select>
         </label>
         <label class="field">
@@ -777,45 +757,30 @@ export class Checkers3D extends LitElement {
           />
         </label>
       </div>
-      <datalist id="checkers-models">
-        ${AI_MODEL_PRESETS[this.aiProvider].map((id) => html`<option value=${id}></option>`)}
-      </datalist>
+      <datalist id="checkers-models">${AI_MODEL_PRESETS[this.aiProvider].map((id) => html`<option value=${id}></option>`)}</datalist>
 
       <label class="field">
         <span class="label">API key</span>
         <div class="key-row">
           <input
-            type=${this.showKey ? 'text' : 'password'}
+            type=${this.showKey ? "text" : "password"}
             .value=${this.apiKey}
             @change=${this.onApiKeyChange}
             autocomplete="off"
             placeholder="Paste your own Gemini, OpenAI or Claude API key"
           />
-          <button type="button" @click=${() => (this.showKey = !this.showKey)}>
-            ${this.showKey ? lucide('eyeOff', 15) : lucide('eye', 15)}
-          </button>
-          <button type="button" @click=${() => (this.apiKey = '')}>
-            ${lucide('trash', 15)}
-          </button>
+          <button type="button" @click=${() => (this.showKey = !this.showKey)}>${this.showKey ? lucide("eyeOff", 15) : lucide("eye", 15)}</button>
+          <button type="button" @click=${() => (this.apiKey = "")}>${lucide("trash", 15)}</button>
         </div>
       </label>
 
-      <label class="checkbox">
+      <label class="checkbox" style="margin-top: 10px; margin-bottom: 10px">
         <input type="checkbox" .checked=${this.rememberKey} @change=${this.onRememberKeyChange} />
         <span>
           Remember settings and API key on this device
           <small>When off, the key is kept in memory only and cleared when you close or reload the app.</small>
         </span>
       </label>
-
-      <p class="security-note">
-        ${lucide('shield', 15)}
-        This component never stores state or settings. Pass <code>game-state</code> and
-        <code>user-settings</code> from your host app and persist the
-        <code>state-change</code> and <code>settings-change</code> events yourself.
-        Keys are sent directly from your browser to the selected provider and are never hardcoded,
-        logged, or stored on any server.
-      </p>
     `;
   }
 
